@@ -19,6 +19,7 @@ use roamgate_base::paths::{DataContext, Platform};
 
 type GitFn = dyn Fn(&str, &[String], Option<&str>) -> GitRead + Send + Sync;
 type ReadFn = dyn Fn(&str, &str, Option<&str>) -> Option<String> + Send + Sync;
+type BranchFn = dyn Fn(&str, &str, Option<&str>, Option<&str>) -> Option<Value> + Send + Sync;
 
 /// An in-memory review store with what the board asks of it.
 #[derive(Default)]
@@ -340,6 +341,7 @@ struct Fake {
     notified: Mutex<Vec<String>>,
     cleared: Mutex<Vec<String>>,
     git: Option<Box<GitFn>>,
+    branch_stack: Option<Box<BranchFn>>,
     read_file: Option<Box<ReadFn>>,
     sessions: Option<Vec<String>>,
     deployed: Mutex<Option<String>>,
@@ -384,6 +386,19 @@ impl WorkDeps for Fake {
             .as_ref()
             .map(|git| git(root, &args, connection_id))
             .unwrap_or_default();
+        ready(read)
+    }
+    fn branch_stack<'a>(
+        &'a self,
+        root: &'a str,
+        branch: &'a str,
+        base: Option<&'a str>,
+        connection_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Value>> {
+        let read = self
+            .branch_stack
+            .as_ref()
+            .and_then(|read| read(root, branch, base, connection_id));
         ready(read)
     }
     fn has_read_file(&self) -> bool {
@@ -1005,6 +1020,14 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
     let calls: Arc<Mutex<Vec<String>>> = Arc::default();
     let seen = calls.clone();
     let kit = setup_with(move |fake| {
+        fake.branch_stack = Some(Box::new(|root, branch, base, connection| {
+            Some(json!({
+                "branch": branch, "headSha": "f".repeat(40),
+                "base": base.unwrap_or("task/below"),
+                "baseFrom": if base.is_some() { "link" } else { "stack" },
+                "commits": [{"sha": "f".repeat(40), "subject": format!("{root} on {}", connection.unwrap_or("-"))}],
+            }))
+        }));
         fake.git = Some(Box::new(move |root, args, _| {
             seen.lock().unwrap().push(args.join(" "));
             let held: &[&str] = match root {
@@ -1155,6 +1178,58 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
         .await
         .unwrap(),
         json!({"target": {"connectionId": "desktop", "root": "/g/2.0/gstreamer"}})
+    );
+    // A branch link's commits as they are now: read in the checkout that
+    // holds it, against its own base when it names one.
+    let branch = |link: Value| {
+        let params = p(json!({"item": item.id, "link": link}));
+        async move { handle_work_rpc(service, "bridge.work.branch", &params).await }
+    };
+    let read = branch(json!({"kind": "branch", "name": "feature"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        read["target"],
+        json!({"connectionId": "desktop", "root": "/g/2.0/gstreamer"})
+    );
+    assert_eq!(read["stack"]["base"], "task/below");
+    assert_eq!(read["stack"]["baseFrom"], "stack");
+    assert_eq!(
+        read["stack"]["commits"][0]["subject"],
+        "/g/2.0/gstreamer on desktop"
+    );
+    let read = branch(json!({"kind": "branch", "name": "feature", "base": "main"}))
+        .await
+        .unwrap();
+    assert_eq!(read["stack"]["base"], "main");
+    assert_eq!(read["stack"]["baseFrom"], "link");
+    assert_eq!(
+        branch(json!({"kind": "commit", "sha": "abcd1234"}))
+            .await
+            .unwrap_err()
+            .message,
+        "only a branch link has commits"
+    );
+    assert_eq!(
+        branch(json!({"kind": "branch", "name": "feature", "base": "-x"}))
+            .await
+            .unwrap_err()
+            .message,
+        "link.base must be a branch name"
+    );
+    // A branch link's base given again replaces the link's.
+    service
+        .update(
+            &p(json!({"item": item.id, "add_links": [
+                {"kind": "branch", "name": "feature", "root": "/g/2.0/gstreamer", "base": "task/props"},
+            ]})),
+            &agent(None, None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        links(&kit.item(&item.id))[1],
+        json!({"kind": "branch", "name": "feature", "root": "/g/2.0/gstreamer", "base": "task/props"})
     );
 }
 

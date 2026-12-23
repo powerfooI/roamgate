@@ -1208,6 +1208,22 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                     .map_err(git_error)?
             ))
         }
+        // A review that follows its stack: the base its branch sits on now.
+        "loadStackBase" => {
+            runtime_of(layer, &session_connection)?;
+            let git = git_of(&session_connection)?;
+            let head = raw["target"]["head"].as_str().unwrap_or("");
+            let asked = raw["stack"]["asked"].as_str();
+            Ok(
+                match roamgate_git::stack::read_stack_base(&git, &root, head, asked, None)
+                    .await
+                    .map_err(git_error)?
+                {
+                    Some((base, _, _)) => json!(base),
+                    None => Value::Null,
+                },
+            )
+        }
         "loadHeads" => {
             runtime_of(layer, &connection_id)?;
             let git = git_of(&connection_id)?;
@@ -1497,6 +1513,23 @@ async fn connection(
                 .await
                 .map_err(git_error)?
         )),
+        // A branch's base in its stack (`base`: the one asked, kept while
+        // it is a branch there); null when it is no branch there.
+        "readStackBase" => Ok(
+            match roamgate_git::stack::read_stack_base(
+                &git_of(&id)?,
+                &arg(args, "root"),
+                &arg(args, "head"),
+                text(args, "base"),
+                None,
+            )
+            .await
+            .map_err(git_error)?
+            {
+                Some((base, _, _)) => json!(base),
+                None => Value::Null,
+            },
+        ),
         "readRoot" => Ok(json!(
             read_review_root(&git_of(&id)?, &arg(args, "path"))
                 .await

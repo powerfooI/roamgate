@@ -256,6 +256,9 @@
             },
             "root": {
               "type": "string"
+            },
+            "base": {
+              "type": "string"
             }
           },
           "required": ["kind", "name"],

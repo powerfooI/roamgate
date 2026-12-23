@@ -21,6 +21,10 @@
       "head": {
         "type": "string"
       },
+      "base": {
+        "type": "string",
+        "description": "With head: the branch head sits on, as its work link names it; kept while it is a branch there, else the branch below head in its stack is"
+      },
       "file": {
         "type": "string"
       },

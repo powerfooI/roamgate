@@ -446,6 +446,13 @@ export type ReviewSession = {
    */
   automaticBase?: boolean;
   /**
+   * A branch's review that follows its stack (a work item's branch link):
+   * its base is the branch it sits on, read again as the stack moves (a
+   * branch below rebased, landed or deleted), its comments with it.
+   * `asked`: the base its link names, kept while it is a branch there.
+   */
+  stack?: { asked?: string };
+  /**
    * A review of a GitLab merge request (target `mr`): its discussions and
    * draft notes are shown. Always false for a local review.
    */

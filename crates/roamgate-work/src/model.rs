@@ -155,6 +155,11 @@ pub enum WorkLink {
         name: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         root: Option<String>,
+        /// The branch it sits on in a stack, when the link names it: its
+        /// commits and review are compared with it. Without one, the
+        /// nearest branch below it is (roamgate_git::stack).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
     },
     Decision {
         path: String,

@@ -1007,3 +1007,107 @@ button.work-link-open:focus-visible {
 .work-mirror-dialog .work-mirror-error {
   color: var(--danger);
 }
+
+/* A card's Review: its branch's own commits in Changes, one tap on the
+   phone too. */
+.assistant-panel .work-card-review {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  min-height: 26px;
+  margin-left: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--viewer-border, var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assistant-panel.is-mobile .work-card-review {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+.assistant-panel .work-card-review:hover,
+.assistant-panel .work-card-review:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* An item's branch: the branch it sits on, its own commits, Review. */
+.work-branch {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--viewer-border, var(--border));
+  border-radius: 8px;
+}
+
+.work-branch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-branch-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.work-branch-text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.work-branch-text > strong,
+.work-branch-text > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-branch-text > small {
+  color: var(--muted);
+}
+
+.work-branch-review {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.work-branch-commits {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.work-branch-commits > li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-branch-commits code {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-branch-commits span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

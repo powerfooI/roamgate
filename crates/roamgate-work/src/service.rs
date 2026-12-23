@@ -426,6 +426,19 @@ pub trait WorkDeps: Send + Sync + 'static {
     ) -> BoxFuture<'a, GitRead> {
         Box::pin(async { GitRead::default() })
     }
+    /// A branch of a checkout on its connection, the branch it sits on in
+    /// its stack (`base`: the link's) and its own commits, read now
+    /// (roamgate_git::stack's `BranchStack`); None when it is no branch
+    /// there.
+    fn branch_stack<'a>(
+        &'a self,
+        _root: &'a str,
+        _branch: &'a str,
+        _base: Option<&'a str>,
+        _connection_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Value>> {
+        Box::pin(async { None })
+    }
     fn has_read_file(&self) -> bool {
         false
     }
@@ -3337,6 +3350,28 @@ impl WorkService {
             root: found.path,
             path: None,
         })
+    }
+
+    /// `bridge.work.branch`: a branch link's checkout, and the branch as it
+    /// is now: the branch it sits on in its stack and its own commits
+    /// (`stack`, null when the checkout cannot say), so what an item shows
+    /// of its branch follows it through rebases and its stack's moves.
+    pub async fn branch(&self, params: &Params) -> WorkResult<Value> {
+        let link = parse_work_link(params.get("link").unwrap_or(&Value::Null))?;
+        let WorkLink::Branch { name, base, .. } = &link else {
+            return Err(WorkError::invalid("only a branch link has commits"));
+        };
+        let target = self.link_target(params).await?;
+        let stack = self
+            .deps()
+            .branch_stack(
+                &target.root,
+                name,
+                base.as_deref(),
+                target.connection_id.as_deref(),
+            )
+            .await;
+        Ok(json!({"target": target.to_json(), "stack": stack}))
     }
 
     /// A commit or branch link without its checkout, or a relative file

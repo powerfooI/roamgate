@@ -213,10 +213,20 @@ pub fn parse_work_link(value: &Value) -> WorkResult<WorkLink> {
                 root,
             }
         }
-        "branch" => WorkLink::Branch {
-            name: text(get("name"), "link.name", 300)?,
-            root: optional_text(get("root"), "link.root", 4096)?,
-        },
+        "branch" => {
+            let base = optional_text(get("base"), "link.base", 300)?;
+            if base
+                .as_deref()
+                .is_some_and(|base| base.starts_with('-') || base.contains(char::is_whitespace))
+            {
+                return Err(WorkError::invalid("link.base must be a branch name"));
+            }
+            WorkLink::Branch {
+                name: text(get("name"), "link.name", 300)?,
+                root: optional_text(get("root"), "link.root", 4096)?,
+                base,
+            }
+        }
         "decision" => WorkLink::Decision {
             path: text(get("path"), "link.path", 4096)?,
             id: text(get("id"), "link.id", 40)?,
@@ -343,7 +353,7 @@ pub fn work_link_key(link: &WorkLink) -> String {
         WorkLink::Effort { id, part } => format!("effort:{id}:{}", or(part)),
         WorkLink::Pr { url } => format!("pr:{url}"),
         WorkLink::Commit { sha, .. } => format!("commit:{sha}"),
-        WorkLink::Branch { name, root } => format!("branch:{}:{name}", or(root)),
+        WorkLink::Branch { name, root, .. } => format!("branch:{}:{name}", or(root)),
         WorkLink::Decision { path, id } => format!("decision:{path}:{id}"),
         WorkLink::File {
             path, root, line, ..
@@ -368,8 +378,14 @@ pub fn merge_work_links(current: &[WorkLink], added: &[WorkLink]) -> Vec<WorkLin
     let mut out = current.to_vec();
     let mut keys: std::collections::HashSet<String> = out.iter().map(work_link_key).collect();
     for link in added {
-        if keys.insert(work_link_key(link)) {
+        let key = work_link_key(link);
+        if keys.insert(key.clone()) {
             out.push(link.clone());
+        } else if let WorkLink::Branch { base: Some(_), .. } = link
+            && let Some(kept) = out.iter_mut().find(|each| work_link_key(each) == key)
+        {
+            // A branch's base given again: the stack it sits on changed.
+            *kept = link.clone();
         }
     }
     out.truncate(limits::LINKS_PER_ITEM);

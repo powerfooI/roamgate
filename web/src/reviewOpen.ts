@@ -226,18 +226,26 @@ export function openCommitReview(
 }
 
 /**
- * A branch's review, against the repository's default branch, in the
- * checkout at `path` (a work item's branch link). Returns the review, or
- * null after saying why there is none.
+ * A branch's review, in the checkout at `path` (a work item's branch
+ * link): against the branch it sits on in its stack (`base` when the link
+ * names it, else the nearest branch below it, else the default branch).
+ * The server keeps one review per branch and moves it as the branch and
+ * its stack move. Returns the review, or null after saying why there is
+ * none.
  */
 export function openBranchReview(
   branch: string,
-  options: { workspaceId?: string | undefined; path?: string } = {},
+  options: {
+    workspaceId?: string | undefined;
+    path?: string;
+    base?: string | undefined;
+  } = {},
 ): Promise<string | null> {
+  const { base, ...where } = options;
   return openRangeReview(
-    { head: branch },
+    base ? { head: branch, base } : { head: branch },
     "Cannot review this branch",
-    options,
+    where,
   );
 }
 
@@ -259,7 +267,7 @@ export function openCompareReview(
 }
 
 async function openRangeReview(
-  what: { target: Record<string, unknown> } | { head: string },
+  what: { target: Record<string, unknown> } | { head: string; base?: string },
   failure: string,
   options: { workspaceId?: string | undefined; path?: string },
 ): Promise<string | null> {

@@ -53,6 +53,10 @@ pub const ROAMGATE_REVIEW_PY: &str =
 pub const BATCH_BLOCK_SH: &str = include_str!("../../../contract/assets/sh/batch-block.sh");
 /// contract/assets/sh/batch.sh
 pub const BATCH_SH: &str = include_str!("../../../contract/assets/sh/batch.sh");
+/// contract/assets/sh/branch-commits.sh
+pub const BRANCH_COMMITS_SH: &str = include_str!("../../../contract/assets/sh/branch-commits.sh");
+/// contract/assets/sh/branch-stack.sh
+pub const BRANCH_STACK_SH: &str = include_str!("../../../contract/assets/sh/branch-stack.sh");
 /// contract/assets/sh/capped-diff.sh
 pub const CAPPED_DIFF_SH: &str = include_str!("../../../contract/assets/sh/capped-diff.sh");
 /// contract/assets/sh/claude-successor.sh
@@ -151,6 +155,8 @@ pub const ASSET_TEXTS: &[(&str, &str)] = &[
     ("python/roamgate-review.py", ROAMGATE_REVIEW_PY),
     ("sh/batch-block.sh", BATCH_BLOCK_SH),
     ("sh/batch.sh", BATCH_SH),
+    ("sh/branch-commits.sh", BRANCH_COMMITS_SH),
+    ("sh/branch-stack.sh", BRANCH_STACK_SH),
     ("sh/capped-diff.sh", CAPPED_DIFF_SH),
     ("sh/claude-successor.sh", CLAUDE_SUCCESSOR_SH),
     ("sh/combined-diff.sh", COMBINED_DIFF_SH),

@@ -264,6 +264,10 @@ impl ReviewHost for ReverseHost {
         Some(self.load("loadState", json!({"session": session})))
     }
 
+    fn load_stack_base(&self, session: &ReviewSession) -> Option<Load<Option<String>>> {
+        Some(self.load("loadStackBase", json!({"session": session})))
+    }
+
     fn load_heads(
         &self,
         connection_id: &str,
@@ -532,6 +536,20 @@ impl ReviewRpcConnection for ReverseConnection {
     }
     fn read_default_base(&self, root: &str) -> RpcFut<String> {
         self.ask("readDefaultBase", json!({"root": root}))
+    }
+    fn can_read_stack_base(&self) -> bool {
+        true
+    }
+    fn read_stack_base(
+        &self,
+        root: &str,
+        head: &str,
+        base: Option<&str>,
+    ) -> RpcFut<Option<String>> {
+        self.ask(
+            "readStackBase",
+            json!({"root": root, "head": head, "base": base}),
+        )
     }
     fn can_read_root(&self) -> bool {
         true

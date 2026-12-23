@@ -950,6 +950,7 @@ impl ReviewService {
             gitlab: is_gitlab_target(&target),
             target,
             automatic_base: None,
+            stack: None,
             auto_send: raw_session.get("autoSend").and_then(Value::as_bool),
             summary,
             agent: Default::default(),

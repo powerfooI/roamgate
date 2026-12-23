@@ -454,3 +454,99 @@ export function workFileOpen(
   const workspaceId = listed?.length ? workFileWorkspace(listed, file) : null;
   return { connectionId, switching: true, workspaceId, file, link };
 }
+
+/** A branch link, as the board reads its commits. */
+export type WorkBranchLink = Extract<WorkLink, { kind: "branch" }>;
+
+/**
+ * A branch as it is now (`bridge.work.branch`): the branch it sits on in
+ * its stack (`baseFrom`: the link named it, the nearest branch below it,
+ * or the default branch) and its own commits, newest first.
+ */
+export type WorkBranchStack = {
+  branch: string;
+  headSha: string;
+  base: string;
+  baseFrom: "link" | "stack" | "default";
+  commits: { sha: string; subject: string }[];
+  more?: boolean;
+};
+
+export type WorkBranchRead =
+  | { state: "loading" }
+  | { state: "ready"; stack: WorkBranchStack | null }
+  | { state: "failed"; message: string };
+
+/** How often a shown branch is read again, while the page is seen. */
+export const WORK_BRANCH_REFRESH_MS = 15_000;
+
+/**
+ * An item's branch link read now and again while it is shown (every
+ * WORK_BRANCH_REFRESH_MS while the page is visible, when it comes back
+ * into view, and when `version` changes): its commits follow the branch
+ * through rebases and its stack's moves, never shas frozen in a text.
+ */
+export function useWorkBranch(
+  item: string,
+  link: WorkBranchLink | null,
+  version: string,
+): WorkBranchRead {
+  const [read, setRead] = useState<{ key: string; read: WorkBranchRead }>({
+    key: "",
+    read: { state: "loading" },
+  });
+  const key = link
+    ? `${item}\n${link.name}\n${link.root ?? ""}\n${link.base ?? ""}`
+    : "";
+  const linkRef = useRef(link);
+  linkRef.current = link;
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    let running = false;
+    const load = () => {
+      const asked = linkRef.current;
+      if (!asked || running || document.visibilityState === "hidden") return;
+      running = true;
+      workCall<{ stack: WorkBranchStack | null }>("branch", {
+        item,
+        link: asked,
+      }).then(
+        (reply) => {
+          running = false;
+          if (live)
+            setRead({ key, read: { state: "ready", stack: reply.stack } });
+        },
+        (cause: unknown) => {
+          running = false;
+          if (live)
+            setRead((current) =>
+              // A read that worked stays shown over a failed refresh.
+              current.key === key && current.read.state === "ready"
+                ? current
+                : {
+                    key,
+                    read: {
+                      state: "failed",
+                      message:
+                        cause instanceof Error ? cause.message : String(cause),
+                    },
+                  },
+            );
+        },
+      );
+    };
+    load();
+    const timer = setInterval(load, WORK_BRANCH_REFRESH_MS);
+    const seen = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [key, item, version]);
+  return read.key === key ? read.read : { state: "loading" };
+}

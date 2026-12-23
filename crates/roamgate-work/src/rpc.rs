@@ -77,6 +77,7 @@ pub async fn handle_work_rpc(
         "bridge.work.link_target" => {
             json!({"target": service.link_target(params).await?.to_json()})
         }
+        "bridge.work.branch" => service.branch(params).await?,
         // The items ids written in a text name (a chat's "item 1a2b3c4d"),
         // for the page to link them.
         "bridge.work.locate" => {

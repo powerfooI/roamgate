@@ -118,9 +118,10 @@ impl Cleaner {
                 subject: subject.as_deref().map(|subject| self.text(subject)),
                 root: None,
             },
-            WorkLink::Branch { name, .. } => WorkLink::Branch {
+            WorkLink::Branch { name, base, .. } => WorkLink::Branch {
                 name: name.clone(),
                 root: None,
+                base: base.clone(),
             },
             WorkLink::Decision { path, id } => WorkLink::Decision {
                 path: self.path(path),

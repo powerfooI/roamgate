@@ -347,6 +347,24 @@ impl WorkDeps for ReverseDeps {
         })
     }
 
+    fn branch_stack<'a>(
+        &'a self,
+        root: &'a str,
+        branch: &'a str,
+        base: Option<&'a str>,
+        connection_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Value>> {
+        Box::pin(async move {
+            self.call(
+                "work.branch_stack",
+                json!({"root": root, "branch": branch, "base": base, "connection_id": connection_id}),
+            )
+            .await
+            .ok()
+            .filter(|value| value.is_object())
+        })
+    }
+
     fn has_read_file(&self) -> bool {
         true
     }

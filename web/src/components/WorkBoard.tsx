@@ -119,7 +119,9 @@ import {
   placeWorkSession,
   showWorkSession,
   useWorkBoard,
+  useWorkBranch,
   useWorkPlaceProject,
+  type WorkBranchLink,
   type WorkFileTarget,
   type WorkFileWorkspace,
   workAddParams,
@@ -2343,6 +2345,14 @@ export function useWorkMode({
       showState={!!options.showState}
       {...(options.remove ? { remove: options.remove } : {})}
       {...(options.besides ? { besides: options.besides } : {})}
+      {...(workReviewBranch(item)
+        ? {
+            onReview: () => {
+              const branch = workReviewBranch(item);
+              if (branch) openLink(branch, item.id);
+            },
+          }
+        : {})}
     />
   );
   /** + Add a step of an item: the add form, the item it is part of named. */
@@ -3199,6 +3209,7 @@ function WorkCard({
   showState = false,
   remove,
   besides,
+  onReview,
 }: {
   item: WorkItem;
   /** Its project's name, when the board shows every project. */
@@ -3240,8 +3251,11 @@ function WorkCard({
   remove?: { label: string; run: () => void };
   /** The item whose section shows it: that relation goes unsaid. */
   besides?: string;
+  /** Review: its branch's own commits in Changes (it has a branch link). */
+  onReview?: () => void;
 }) {
   const live = item.state !== "done";
+  const branch = workReviewBranch(item);
   const relationsView = useWorkRelationsView();
   const blocked = workBlocked(relationsView, item);
   /** Its part and item links show as their own lines, not as chips. */
@@ -3445,6 +3459,21 @@ function WorkCard({
           )}
           {item.by === "agent" ? " (by an agent)" : ""}
         </small>
+        {branch && onReview ? (
+          <button
+            type="button"
+            className="work-card-review"
+            aria-label={`Review ${branch.name}`}
+            title={`Review the commits of ${branch.name} in Changes, against the branch it sits on`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onReview();
+            }}
+          >
+            <FileDiff size={13} aria-hidden="true" />
+            Review
+          </button>
+        ) : null}
         {live && mobile ? (
           <button
             type="button"
@@ -3462,6 +3491,83 @@ function WorkCard({
         ) : null}
       </span>
     </BoardCard>
+  );
+}
+
+/** The branch an item's Review action reviews: its first branch link. */
+export function workReviewBranch(item: Pick<WorkItem, "links">) {
+  return (
+    item.links.find((link): link is WorkBranchLink => link.kind === "branch") ??
+    null
+  );
+}
+
+/**
+ * An item's branch as it is now: the branch it sits on in its stack, its
+ * own commits (read again while shown, so they follow rebases and the
+ * stack's moves), and Review, which opens them in Changes.
+ */
+function WorkBranchCommits({
+  item,
+  link,
+  version,
+  onReview,
+}: {
+  item: string;
+  link: WorkBranchLink;
+  version: string;
+  onReview: () => void;
+}) {
+  const read = useWorkBranch(item, link, version);
+  const stack = read.state === "ready" ? read.stack : null;
+  const count = stack ? stack.commits.length : 0;
+  const summary =
+    read.state === "loading"
+      ? "Reading the branch..."
+      : read.state === "failed"
+        ? `Cannot read the branch: ${read.message}`
+        : !stack
+          ? "Not in the item's checkouts"
+          : `${stack.more ? `over ${count}` : count} commit${count === 1 ? "" : "s"} on ${stack.base}`;
+  const baseWhy = !stack
+    ? undefined
+    : stack.baseFrom === "link"
+      ? "The branch its link names as its base"
+      : stack.baseFrom === "stack"
+        ? "The nearest branch below it in its stack"
+        : "The repository's default branch";
+  return (
+    <section
+      className="work-branch"
+      data-work-branch={link.name}
+      aria-label={`Commits of ${link.name}`}
+    >
+      <div className="work-branch-head">
+        <GitBranch size={13} aria-hidden="true" />
+        <span className="work-branch-text">
+          <strong>{link.name}</strong>
+          <small title={baseWhy}>{summary}</small>
+        </span>
+        <button
+          type="button"
+          className="primary work-branch-review"
+          title={`Review ${stack ? `${stack.base}..${link.name}` : link.name} in Changes; the review follows the branch`}
+          onClick={onReview}
+        >
+          <FileDiff size={13} aria-hidden="true" /> Review
+        </button>
+      </div>
+      {stack && count ? (
+        <ol className="work-branch-commits">
+          {stack.commits.map((commit) => (
+            <li key={commit.sha}>
+              <code title={commit.sha}>{commit.sha.slice(0, 10)}</code>
+              <span>{commit.subject}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
   );
 }
 
@@ -3604,7 +3710,10 @@ export async function openWorkLinkReview(
   const { openBranchReview, openCommitReview } = await import("../reviewOpen");
   const sessionId =
     link.kind === "branch"
-      ? await openBranchReview(link.name, { path: target.root })
+      ? await openBranchReview(link.name, {
+          path: target.root,
+          base: link.base,
+        })
       : await openCommitReview(link.sha, { path: target.root });
   return sessionId ? { sessionId, connectionId: activeConnectionId } : null;
 }
@@ -3842,6 +3951,10 @@ function WorkDetail({
   const links = item.links.filter(
     (link) => link.kind !== "part" && link.kind !== "item",
   );
+  /** Its branches, each with its commits as they are now and Review. */
+  const branchLinks = item.links.filter(
+    (link): link is WorkBranchLink => link.kind === "branch",
+  );
   /** A box closed: the keys go back to the detail. */
   const leave = useCallback(
     () => listRef.current?.focus({ preventScroll: true }),
@@ -3923,6 +4036,15 @@ function WorkDetail({
           />
         ) : null}
         <WorkAsk item={item} className="is-detail" />
+        {branchLinks.map((link) => (
+          <WorkBranchCommits
+            key={`${link.root ?? ""}:${link.name}`}
+            item={item.id}
+            link={link}
+            version={item.updatedAt}
+            onReview={() => onLink(link)}
+          />
+        ))}
         {description ? (
           <WorkDescription
             api={api}

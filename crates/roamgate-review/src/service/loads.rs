@@ -16,6 +16,9 @@ use crate::parse::{
     self, describe_target, file_requests, object_name, parse_review_target, same_target, text,
 };
 
+/// How often a review that follows its stack reads its base again.
+pub const STACK_READ_MS: i64 = 5_000;
+
 /// How long review.activity waits on one checkout's branches.
 pub const ACTIVITY_ROOT_MS: u64 = 5_000;
 const ACTIVITY_PARALLEL: usize = 6;
@@ -65,6 +68,61 @@ impl ReviewService {
                 Err(error)
             }
         }
+    }
+
+    /// A review that follows its stack, its base read again (at most every
+    /// [`STACK_READ_MS`]): moved to the branch its branch sits on now when
+    /// that changed (a branch below rebased, landed or deleted), its
+    /// comments with it. The review as it is then.
+    pub(crate) async fn follow_stack(&self, target: ReviewSession) -> ReviewSession {
+        let ReviewTarget::Range {
+            base,
+            head,
+            compare: false,
+        } = &target.target
+        else {
+            return target;
+        };
+        if target.stack.is_none() || target.inst == u64::MAX {
+            return target;
+        }
+        let now = self.0.ms();
+        {
+            let mut state = self.0.lock();
+            if state.stack_read_at.get(&target.id).copied().unwrap_or(0) > now {
+                return target;
+            }
+            state
+                .stack_read_at
+                .insert(target.id.clone(), now + STACK_READ_MS);
+        }
+        let Some(load) = self.0.host.load_stack_base(&target) else {
+            return target;
+        };
+        let Ok(Some(next)) = load.await else {
+            return target;
+        };
+        if next == *base {
+            return target;
+        }
+        let moved = ReviewTarget::Range {
+            base: next,
+            head: head.clone(),
+            compare: false,
+        };
+        let mut state = self.0.lock();
+        let taken = state.sessions.values().any(|s| {
+            s.id != target.id
+                && s.connection_id == target.connection_id
+                && s.root == target.root
+                && same_target(&s.target, &moved)
+        });
+        if taken || !state.live(&target.id, target.inst) {
+            return state.sessions.get(&target.id).cloned().unwrap_or(target);
+        }
+        self.move_target(&mut state, &target.id, moved);
+        self.0.changed(&mut state, &target.id);
+        state.sessions.get(&target.id).cloned().unwrap_or(target)
     }
 
     /// One listing of a review's commits at a time.
@@ -143,6 +201,7 @@ impl ReviewService {
             title: describe_target(&target),
             target,
             automatic_base: None,
+            stack: None,
             gitlab: false,
             auto_send: None,
             summary: String::new(),
@@ -184,7 +243,7 @@ impl ReviewService {
 
     /// The commits under review, oldest first (`commits`).
     pub async fn commits(&self, params: &Value) -> ReviewResult<Value> {
-        let target = self.session_of(params)?;
+        let target = self.follow_stack(self.session_of(params)?).await;
         self.commits_of(&target, params).await
     }
 
@@ -231,7 +290,7 @@ impl ReviewService {
 
     /// Whether the code moved since the overlay loaded it (`state`).
     pub async fn state(&self, params: &Value) -> ReviewResult<Value> {
-        let target = self.session_of(params)?;
+        let target = self.follow_stack(self.session_of(params)?).await;
         self.state_of(&target).await
     }
 
@@ -250,7 +309,7 @@ impl ReviewService {
 
     /// The review's diff (`diff`).
     pub async fn diff(&self, params: &Value) -> ReviewResult<Value> {
-        let target = self.session_of(params)?;
+        let target = self.follow_stack(self.session_of(params)?).await;
         self.diff_of(&target, params).await
     }
 

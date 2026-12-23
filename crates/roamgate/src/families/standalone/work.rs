@@ -57,6 +57,32 @@ pub(super) const TARGETS: &[(&str, Target)] = &[
             )
         })
     }),
+    // A branch link's base in its stack and its own commits
+    // (roamgate_git::stack); null when it is no branch there.
+    ("work.branch_stack", |layer, _, args| {
+        Box::pin(async move {
+            let (Some(root), Some(branch)) = (text(&args, "root"), text(&args, "branch")) else {
+                return Err(RpcError::new("work.branch_stack needs a root and a branch"));
+            };
+            let Some(Ok(git)) = git_for(&layer, text(&args, "connection_id")) else {
+                return Ok(Value::Null);
+            };
+            Ok(
+                match roamgate_git::stack::read_branch_stack(
+                    &git,
+                    root,
+                    branch,
+                    text(&args, "base"),
+                    Some(Duration::from_secs(30)),
+                )
+                .await
+                {
+                    Ok(Some(stack)) => serde_json::to_value(stack).unwrap_or(Value::Null),
+                    _ => Value::Null,
+                },
+            )
+        })
+    }),
     ("work.read_file", |layer, _, args| {
         Box::pin(async move {
             let (Some(root), Some(path)) = (text(&args, "root"), text(&args, "path")) else {
@@ -230,7 +256,26 @@ async fn run_script(
     connection: Option<&str>,
     script: &str,
 ) -> Option<Result<roamgate_git::Ran, String>> {
-    let git = match connection {
+    let git = match git_for(layer, connection)? {
+        Ok(git) => git,
+        Err(error) => return Some(Err(error)),
+    };
+    let invocation = match shell_command(script, git.host()) {
+        Ok(invocation) => invocation,
+        Err(error) => return Some(Err(error)),
+    };
+    Some(
+        git.run(invocation, Duration::from_secs(30))
+            .await
+            .map_err(|error| error.to_string()),
+    )
+}
+
+/// Where a rule's checkout runs git: its connection's host, or here when
+/// it names none. None when the connection it names is not ready, or is
+/// a Windows one.
+fn git_for(layer: &Layer, connection: Option<&str>) -> Option<Result<GitContext, String>> {
+    Some(Ok(match connection {
         Some(id) => {
             let lease = layer.ready(id).ok().flatten()?;
             if lease.runtime.remote_platform().is_some() {
@@ -243,16 +288,7 @@ async fn run_script(
             }
         }
         None => local_git(),
-    };
-    let invocation = match shell_command(script, git.host()) {
-        Ok(invocation) => invocation,
-        Err(error) => return Some(Err(error)),
-    };
-    Some(
-        git.run(invocation, Duration::from_secs(30))
-            .await
-            .map_err(|error| error.to_string()),
-    )
+    }))
 }
 
 fn local_git() -> GitContext {

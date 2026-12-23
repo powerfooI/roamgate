@@ -16,6 +16,7 @@
             "head": "feature"
           },
           "automaticBase": false,
+          "stack": {},
           "gitlab": false,
           "autoSend": true,
           "summary": "",

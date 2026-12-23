@@ -385,6 +385,7 @@ shared/work.test.ts	a card's tag adds #tag to the search once	vector:contract/ve
 shared/work.test.ts	a card's links: a chip per kind with its count, no raw ids	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a request's number as its forge writes it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	the detail's links: labels one reads, named from what the page knows	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a branch link says the branch it sits on in its stack when it names one	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a card says what the user has to do only in For you and Verify	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	answers: one line each, short, no empty nor repeated ones, 6 at most	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a project's family: itself and its subprojects at any depth	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate

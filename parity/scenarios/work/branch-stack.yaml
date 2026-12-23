@@ -1,0 +1,155 @@
+name: a branch link in a stack shows its own commits and opens one review against the branch below it, both following rebases and landings
+family: work
+description: >
+  A real repository with a stack of three branches on main. An item's
+  branch link on the top one reads its one commit, against the branch it
+  sits on; its review compares the same range. The top branch rebased
+  (amended) shows its new commit; the link's own base is kept while it
+  is a branch. The bottom two land on main and are deleted: the branch
+  then sits on main, the review opened again is the same one, moved,
+  and a review that follows its stack moves by itself when it is read.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: "${ROOT}/repo" }]
+steps:
+  - sh: |
+      set -e
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q -b main repo && cd repo
+      printf 'base\n' > f.txt && git add . && git commit -qm init
+      git checkout -qb task/one && printf 'one\n' > one.txt && git add . && git commit -qm "Add one"
+      git checkout -qb task/two && printf 'two\n' > two.txt && git add . && git commit -qm "Add two"
+      git checkout -qb task/three && printf 'three\n' > three.txt && git add . && git commit -qm "Add three"
+      git checkout -q main
+  - sh: printf %s "$(git -C repo rev-parse task/three)"
+    save: { three: /stdout }
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: app, roots: ["${ROOT}/repo"], done: { kind: deployed } }
+    reply: { project: { id: app } }
+  - call: bridge.work.add
+    params:
+      {
+        project: app,
+        title: Add three,
+        state: verify,
+        ask: Read the branch's commits.,
+        links: [{ kind: branch, name: task/three }],
+      }
+    save: { item: /result/item/id }
+  - call: bridge.work.branch
+    params: { item: "${item}", link: { kind: branch, name: task/three } }
+    reply:
+      {
+        target: { connectionId: legacy-default, root: "${ROOT}/repo" },
+        stack:
+          {
+            branch: task/three,
+            headSha: "${three}",
+            base: task/two,
+            baseFrom: stack,
+            commits: [{ sha: "${three}", subject: Add three }],
+          },
+      }
+  - call: review.open
+    params: { workspace_id: w1, path: "${ROOT}/repo", head: task/three }
+    reply:
+      {
+        session:
+          {
+            target: { kind: range, base: task/two, head: task/three },
+            stack: {},
+          },
+      }
+    save: { session: /result/session/id }
+  - call: review.commits
+    params: { session_id: "${session}" }
+    reply: { commits: [{ sha: "${three}", subject: Add three }] }
+  # The link's own base, kept while it is a branch there.
+  - call: bridge.work.branch
+    params:
+      {
+        item: "${item}",
+        link: { kind: branch, name: task/three, base: task/one },
+      }
+    reply:
+      {
+        stack:
+          {
+            base: task/one,
+            baseFrom: link,
+            commits: [{ subject: Add three }, { subject: Add two }],
+          },
+      }
+  - call: bridge.work.branch
+    params:
+      { item: "${item}", link: { kind: branch, name: task/three, base: gone } }
+    reply: { stack: { base: task/two, baseFrom: stack } }
+  # Amended: the branch's commit is the new one.
+  - sh: |
+      set -e
+      cd repo && git checkout -q task/three
+      printf 'three!\n' > three.txt
+      GIT_COMMITTER_DATE=2026-01-01T12:00:00Z git commit -q -a --amend --no-edit
+      git checkout -q main
+  - sh: printf %s "$(git -C repo rev-parse task/three)"
+    save: { amended: /stdout }
+  - call: bridge.work.branch
+    params: { item: "${item}", link: { kind: branch, name: task/three } }
+    reply:
+      {
+        stack:
+          {
+            headSha: "${amended}",
+            base: task/two,
+            commits: [{ sha: "${amended}", subject: Add three }],
+          },
+      }
+  - call: review.commits
+    params: { session_id: "${session}" }
+    reply: { commits: [{ sha: "${amended}", subject: Add three }] }
+  # The two below land on main and go: the top one sits on main now.
+  - sh: |
+      set -e
+      cd repo && git merge -q --ff-only task/two
+      git branch -q -D task/one task/two
+  - call: bridge.work.branch
+    params: { item: "${item}", link: { kind: branch, name: task/three } }
+    reply:
+      {
+        stack:
+          {
+            base: main,
+            baseFrom: default,
+            commits: [{ sha: "${amended}", subject: Add three }],
+          },
+      }
+  # Read, the review moves to the branch's base of the moment.
+  - advance: 5000
+  - call: review.state
+    params: { session_id: "${session}" }
+    reply: { state: "{{any}}" }
+  - call: review.get
+    params: { session_id: "${session}" }
+    reply:
+      {
+        session:
+          {
+            id: "${session}",
+            title: main..task/three,
+            target: { kind: range, base: main, head: task/three },
+          },
+      }
+  # Opened again from the item: the same review.
+  - call: review.open
+    params: { workspace_id: w1, path: "${ROOT}/repo", head: task/three }
+    reply:
+      {
+        session:
+          {
+            id: "${session}",
+            target: { kind: range, base: main, head: task/three },
+          },
+      }

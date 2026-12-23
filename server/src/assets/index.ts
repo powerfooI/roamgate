@@ -51,6 +51,12 @@ import BATCH_BLOCK_SH from "../../../contract/assets/sh/batch-block.sh" with {
 import BATCH_SH from "../../../contract/assets/sh/batch.sh" with {
   type: "text",
 };
+import BRANCH_COMMITS_SH from "../../../contract/assets/sh/branch-commits.sh" with {
+  type: "text",
+};
+import BRANCH_STACK_SH from "../../../contract/assets/sh/branch-stack.sh" with {
+  type: "text",
+};
 import CAPPED_DIFF_SH from "../../../contract/assets/sh/capped-diff.sh" with {
   type: "text",
 };
@@ -242,6 +248,8 @@ export const ASSET_TEXTS: Record<string, string> = {
   "python/roamgate-review.py": ROAMGATE_REVIEW_PY,
   "sh/batch-block.sh": BATCH_BLOCK_SH,
   "sh/batch.sh": BATCH_SH,
+  "sh/branch-commits.sh": BRANCH_COMMITS_SH,
+  "sh/branch-stack.sh": BRANCH_STACK_SH,
   "sh/capped-diff.sh": CAPPED_DIFF_SH,
   "sh/claude-successor.sh": CLAUDE_SUCCESSOR_SH,
   "sh/combined-diff.sh": COMBINED_DIFF_SH,

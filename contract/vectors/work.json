@@ -3798,6 +3798,50 @@
           }
         }
       ]
+    },
+    {
+      "name": "a branch link says the branch it sits on in its stack when it names one",
+      "calls": [
+        {
+          "fn": "work.readableWorkLink",
+          "args": [
+            {
+              "kind": "branch",
+              "name": "task/pad-lists",
+              "root": "/src/gst2-pad-lists",
+              "base": "task/props-macro"
+            },
+            {
+              "effort": { "$fn": { "calls": [] } },
+              "review": { "$fn": { "calls": [] } }
+            }
+          ],
+          "result": {
+            "label": "task/pad-lists",
+            "detail": "Branch on task/props-macro in gst2-pad-lists"
+          }
+        },
+        {
+          "fn": "work.summarizeWorkLinks",
+          "args": [
+            [
+              {
+                "kind": "branch",
+                "name": "task/pad-lists",
+                "base": "task/props-macro"
+              }
+            ]
+          ],
+          "result": [
+            {
+              "kind": "branch",
+              "label": "branch",
+              "count": 1,
+              "title": "task/pad-lists"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

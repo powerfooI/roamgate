@@ -47,8 +47,8 @@ struct SnapshotView<'a> {
 
 use crate::error::{ReviewError, ReviewResult};
 use crate::model::{
-    REVIEW_USER, ReviewCommit, ReviewMergeRequest, ReviewSession, ReviewSnapshot, ReviewSummary,
-    ReviewTarget, ReviewThread, limits, summarize_review,
+    REVIEW_USER, ReviewCommit, ReviewMergeRequest, ReviewSession, ReviewSnapshot, ReviewStack,
+    ReviewSummary, ReviewTarget, ReviewThread, limits, summarize_review,
 };
 use crate::parse::{
     self, describe_target, is_gitlab_target, merge_request_security, optional_text,
@@ -169,6 +169,8 @@ pub(crate) struct State {
     pub file_read_at: HashMap<String, i64>,
     pub rewrite_tried: HashMap<String, String>,
     pub rewrite_read_at: HashMap<String, i64>,
+    /// When a review that follows its stack reads its base again.
+    pub stack_read_at: HashMap<String, i64>,
     pub rewriting: HashMap<String, PendingTask>,
     pub listing: HashMap<String, (u64, PendingListing)>,
     pub queues: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
@@ -1088,6 +1090,16 @@ impl ReviewService {
         let automatic = field(params, "automatic") == Some(&Value::Bool(true))
             && matches!(target, ReviewTarget::Range { .. });
         let raise = field(params, "raise") != Some(&Value::Bool(false));
+        // A branch's review that follows its stack: the one of its branch,
+        // whatever base it had, moved to this one.
+        let stack = match (field(params, "stack"), &target) {
+            (Some(Value::Object(stack)), ReviewTarget::Range { compare: false, .. }) => {
+                Some(ReviewStack {
+                    asked: optional_text(stack.get("asked"), "stack.asked", 300)?,
+                })
+            }
+            _ => None,
+        };
         let inner = &self.0;
         let mut state = inner.lock();
         let site = matches!(&target, ReviewTarget::Rendered { url: Some(_), .. });
@@ -1100,6 +1112,26 @@ impl ReviewService {
                     && same_target(&s.target, &target)
             })
             .map(|s| s.id.clone());
+        if found.is_none()
+            && stack.is_some()
+            && let ReviewTarget::Range { head, .. } = &target
+        {
+            let mut moved: Vec<&ReviewSession> = state
+                .sessions
+                .values()
+                .filter(|s| {
+                    s.connection_id == connection_id
+                        && s.root == root
+                        && s.stack.is_some()
+                        && matches!(&s.target, ReviewTarget::Range { head: old, compare: false, .. } if old == head)
+                })
+                .collect();
+            moved.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            if let Some(moved) = moved.first().map(|s| s.id.clone()) {
+                self.move_target(&mut state, &moved, target.clone());
+                found = Some(moved);
+            }
+        }
         if found.is_none() && automatic {
             let mut moved: Vec<&ReviewSession> = state
                 .sessions
@@ -1141,6 +1173,12 @@ impl ReviewService {
         {
             session.automatic_base = Some(true);
         }
+        if let Some(id) = &found
+            && let Some(stack) = &stack
+            && let Some(session) = state.sessions.get_mut(id)
+        {
+            session.stack = Some(stack.clone());
+        }
         let id = match found {
             Some(id) => id,
             None => {
@@ -1154,6 +1192,7 @@ impl ReviewService {
                     title: title.unwrap_or_else(|| describe_target(&target)),
                     automatic_base: matches!(target, ReviewTarget::Range { .. })
                         .then_some(automatic),
+                    stack: stack.clone(),
                     gitlab: is_gitlab_target(&target),
                     target,
                     auto_send: Some(true),

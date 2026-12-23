@@ -103,7 +103,12 @@ export type WorkLink =
   | { kind: "effort"; id: string; part?: string }
   | { kind: "pr"; url: string }
   | { kind: "commit"; sha: string; subject?: string; root?: string }
-  | { kind: "branch"; name: string; root?: string }
+  /**
+   * A branch: its commits and review follow it, compared with the branch
+   * it sits on in its stack (`base` when the link names it, else the
+   * nearest branch below it).
+   */
+  | { kind: "branch"; name: string; root?: string; base?: string }
   /** A decision of an RFC or plan file: the file and its id (D13). */
   | { kind: "decision"; path: string; id: string }
   /**
@@ -1109,7 +1114,7 @@ export function readableWorkLink(
       return {
         label: link.name,
         // A worktree is often named as its branch: no need to say it twice.
-        detail: `Branch${link.root && base(link.root) !== link.name ? ` in ${base(link.root)}` : ""}`,
+        detail: `Branch${link.base ? ` on ${link.base}` : ""}${link.root && base(link.root) !== link.name ? ` in ${base(link.root)}` : ""}`,
       };
     case "decision":
       return {
