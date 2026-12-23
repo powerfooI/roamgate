@@ -87,6 +87,14 @@
   align-items: baseline;
   min-width: 0;
 }
+.work-relation-line.work-needs {
+  /* One name: it shrinks to an ellipsis beside "needs" and its state. */
+  flex-wrap: nowrap;
+}
+.work-relation-state {
+  flex: none;
+  white-space: nowrap;
+}
 .work-relation-line.is-met {
   opacity: 0.7;
 }

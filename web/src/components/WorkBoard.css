@@ -217,6 +217,7 @@ button.work-owner.is-subagent {
 }
 
 .work-card .mr-reviews-dense-chips {
+  align-items: center;
   min-width: 0;
   overflow-wrap: anywhere;
 }
