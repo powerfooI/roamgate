@@ -4706,12 +4706,13 @@ each later hello until it ends, the device is sent each unfinished job:
     "package": "net.example.app",
     "version_code": 12,
     "version_name": "1.2",
-    "file_name": "app-debug.apk"
-  }
+    "file_name": "app-783fbfc.apk"
+  },
+  "notes": "Faster start\nA settings page\nand 2 more"
 }
 ```
 
-`kind` is `install` (with `apk`), `launch` (`package`, `activity` when
+`kind` is `install` (with `apk`, and `notes` when there are some), `launch` (`package`, `activity` when
 named: a class `.Settings` or a component `net.example.app/.Settings`;
 else the package's launch intent), `screenshot`, or `logs` (`package`,
 `since` in ms or null). `agent` is who asked, for the phone's notification.
@@ -4725,6 +4726,21 @@ The app runs a job once however often it is sent (by `job`), and only
 jobs of the socket of the server it signed in to: `apk.url` is a path on
 that origin, never another host.
 
+- Install notes: what is new, for the install's notification (the first
+  line collapsed, all of them expanded): plain text, one change per line,
+  500 characters at most. They are the agent's `notes` when it gave some;
+  else "First install" when no install job put that package on that
+  device yet; else the subjects of the commits between the device's last
+  done install of the package (`last_installs` in `phone/state.json`: its
+  commit, checkout and notes) and this one's commit, newest first, four
+  of them then "and N more" (`git log --no-merges` in the checkout); none
+  when either commit is unknown or they are the same. The commit is
+  `phone_run`'s `commit` (a revision), else a word of the APK's file name
+  that is 7 to 40 hex digits (`gym-783fbfc.apk`, `-g783fbfc` of `git
+  describe`), resolved with `git rev-parse` in `repo`, else `cwd`, else
+  the APK's directory, on the asking pane's host; the job keeps its full
+  id (`commit`, `repo`) and its `notes`, which the agent's answer shows.
+  Cases in `contract/vectors/phone-install-notes.json`.
 - Install: `GET /api/phone/apk/<sha256>.apk` with the login cookie, the
   sha256 and size checked before Android's PackageInstaller
   (`REQUEST_INSTALL_PACKAGES`, granted once) installs it. The first install
@@ -4782,7 +4798,8 @@ stayed away" or "did not finish it"); a connected phone is told
 socket's `phone_devices`, `phone_run` and `phone_job` (no browser RPC
 makes one). `phone_run` takes `kind` and its fields, `device` (an id, its
 start or a name; by default the only phone allowing jobs, or the only one
-of those online) and `wait`; `install`'s `apk_path` is read on the asking
+of those online) and `wait`; `install` takes `notes`, `commit` and `repo`
+(install notes, above), and its `apk_path` is read on the asking
 pane's host (an SSH host's through its connection, 256 MiB at most; 512 MiB
 here), relative to `cwd`, its manifest read for the package, versionCode,
 versionName and launcher activity (refused when it is no APK), and kept by

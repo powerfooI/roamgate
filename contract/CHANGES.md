@@ -6,6 +6,25 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.139
+
+inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42
+
+- Install notes. Agent socket `phone_run` install takes `notes` (what is
+  new, plain text lines, 500 characters at most), `commit` (the revision
+  the APK was built from) and `repo` (its checkout); without `commit`, a
+  7 to 40 hex digit word of the APK's file name names it. Without
+  `notes`, the server derives them: "First install" when no install put
+  the package on the device, else the subjects of the commits between
+  the device's last done install of it and this commit (four, then "and
+  N more"), else none. The `phone_job` event of an install carries
+  `notes`; the job's view shows `notes` and `commit`. Storage
+  `data:phone`: jobs keep `notes`, `commit`, `repo`; devices keep
+  `last_installs` (package, commit, repo, notes, job, at). Tool
+  `phone_install` takes `notes`, `commit` and `repo`, `roamgate phone
+  install` `--notes`, `--commit` and `--repo`. Vectors in
+  `contract/vectors/phone-install-notes.json`. Family: phone.
+
 ## 1.138
 
 inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42

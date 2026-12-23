@@ -2529,7 +2529,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   /v1/phone_run:
     post:
-      summary: "phone_run: a phone job (kind install with apk_path, read on the asking pane's host and relative to cwd; launch with package and activity; screenshot; logs with package and since), for device (an id, its start or a name; default the only phone allowing jobs), waiting for the result while the phone is connected (wait: seconds, 100 at most; 90 for install, 45 otherwise)"
+      summary: "phone_run: a phone job (kind install with apk_path, read on the asking pane's host and relative to cwd, and notes, commit and repo for what is new; launch with package and activity; screenshot; logs with package and since), for device (an id, its start or a name; default the only phone allowing jobs), waiting for the result while the phone is connected (wait: seconds, 100 at most; 90 for install, 45 otherwise)"
       x-status: typed
       requestBody:
         content:
@@ -2599,6 +2599,21 @@ paths:
                     - number
                     - boolean
                 apk_path:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                notes:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                commit:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                repo:
                   type:
                     - string
                     - number
@@ -4514,6 +4529,12 @@ components:
             file_name: { type: string }
           required: [sha256, size, package, version_code]
           additionalProperties: false
+        notes:
+          type: string
+          description: 'An install''s notes, what the phone''s notification lists as new: the agent''s, else the subjects of the commits since the device''s last install of the package (four, then "and N more"), or "First install".'
+        commit:
+          type: string
+          description: The commit an install's APK was built from (its full id), found in the checkout.
         package: { type: string }
         activity: { type: string }
         since: { type: integer }

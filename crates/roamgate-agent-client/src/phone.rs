@@ -104,7 +104,7 @@ pub fn run(args: &[String], env: &Env, transport: &dyn Transport) -> Outcome {
     }
     let (allowed, words): (&[&str], usize) = match action {
         "devices" => (&[], 0),
-        "install" => (&["device", "wait"], 1),
+        "install" => (&["notes", "commit", "repo", "device", "wait"], 1),
         "launch" => (&["activity", "device", "wait"], 1),
         "screenshot" => (&["out", "device", "wait"], 0),
         "logs" => (&["since", "out", "device", "wait"], 1),
@@ -212,6 +212,12 @@ pub fn run(args: &[String], env: &Env, transport: &dyn Transport) -> Outcome {
         "job {id}: {}\n",
         job["status"].as_str().unwrap_or("?")
     ));
+    if let Some(notes) = job["notes"].as_str() {
+        stdout.push_str("notes:\n");
+        for line in notes.lines() {
+            stdout.push_str(&format!("  {line}\n"));
+        }
+    }
     if let Some(file) = job["file"].as_str() {
         match &out {
             Some(out) => {
@@ -347,6 +353,39 @@ mod tests {
         assert_eq!(sent[0].1["wait"], "10");
         assert_eq!(sent[0].1["pane"], "p1");
         assert_eq!(sent[0].1["agent"], "roamgate phone");
+    }
+
+    #[test]
+    fn an_install_sends_its_notes_and_prints_them() {
+        let fake = Fake {
+            answer: (
+                200,
+                json!({"job": {"id": "0123456789abcdef", "status": "done", "notes": "Faster start\nNew settings"}, "message": "Installed net.x.app 1.0 (versionCode 1) on Pixel."}),
+            ),
+            sent: RefCell::default(),
+        };
+        let outcome = run(
+            &words(&[
+                "install",
+                "/work/app.apk",
+                "--notes",
+                "Faster start\nNew settings",
+                "--commit=783fbfc",
+                "--repo",
+                "/work",
+            ]),
+            &env(),
+            &fake,
+        );
+        assert_eq!(outcome.code, 0);
+        assert_eq!(
+            outcome.stdout,
+            "Installed net.x.app 1.0 (versionCode 1) on Pixel.\njob 0123456789abcdef: done\nnotes:\n  Faster start\n  New settings\n"
+        );
+        let sent = fake.sent.borrow();
+        assert_eq!(sent[0].1["notes"], "Faster start\nNew settings");
+        assert_eq!(sent[0].1["commit"], "783fbfc");
+        assert_eq!(sent[0].1["repo"], "/work");
     }
 
     #[test]
