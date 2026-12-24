@@ -1,3 +1,5 @@
+#[path = "support/system_env.rs"]
+mod system_env;
 use assert_cmd::Command;
 use predicates::str::contains;
 use std::env;
@@ -366,6 +368,7 @@ mod manual_terminal_cli {
             command
                 .args(["antigravity", "auth", "login", "--manual"])
                 .env_clear()
+                .envs(system_env::system_env())
                 .env("HOME", home.path())
                 .env("CCP_CONFIG_DIR", home.path())
                 .env("XDG_STATE_HOME", home.path().join("state"))
@@ -575,6 +578,7 @@ mod manual_terminal_cli {
             command
                 .args(["antigravity", "auth", "login", "--manual"])
                 .env_clear()
+                .envs(system_env::system_env())
                 .env("HOME", home.path())
                 .env("CCP_CONFIG_DIR", home.path())
                 .env("XDG_STATE_HOME", home.path().join("state"))
@@ -880,6 +884,7 @@ mod manual_terminal_cli {
             };
             command
                 .env_clear()
+                .envs(system_env::system_env())
                 .env("HOME", home.path())
                 .env("CCP_CONFIG_DIR", home.path())
                 .env("XDG_STATE_HOME", home.path().join("state"))
@@ -1141,6 +1146,7 @@ fn service_readiness_discovers_delayed_owned_ephemeral_listener()
             "0",
         ])
         .env_clear()
+        .envs(system_env::system_env())
         .env("HOME", directory.path())
         .env("CCP_CONFIG_DIR", directory.path())
         .env("XDG_STATE_HOME", directory.path().join("state"))

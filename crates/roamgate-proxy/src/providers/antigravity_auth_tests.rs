@@ -445,6 +445,10 @@ async fn antigravity_logout_after_cancelled_refresh_waits_then_clears_without_re
     assert_eq!(generations.load(Ordering::SeqCst), 0);
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "Windows retries a refused connection until the deadline: no connect failure to observe"
+)]
 #[tokio::test]
 async fn antigravity_refresh_connect_failure_retains_session_and_cools_down() {
     let directory = tempfile::tempdir().unwrap();
@@ -482,6 +486,10 @@ async fn antigravity_refresh_connect_failure_retains_session_and_cools_down() {
     auth.finish_maintenance().await.unwrap();
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "Windows retries a refused connection until the deadline: no connect failure to observe"
+)]
 #[tokio::test]
 async fn antigravity_refresh_connect_http_errors_are_redacted_503_before_stream_headers() {
     let directory = tempfile::tempdir().unwrap();

@@ -1,4 +1,7 @@
 //! Exercise the real proxy process with synthetic auth and loopback HTTP/WebSocket upstreams.
+
+#[path = "support/system_env.rs"]
+mod system_env;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -115,6 +118,7 @@ async fn real_process_empty_tool_completion_preserves_negative_cases() {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_claude-code-proxy"));
         command
             .env_clear()
+            .envs(system_env::system_env())
             .env("HOME", dir.path())
             .env("XDG_CONFIG_HOME", dir.path().join("xdg-config"))
             .args(["serve", "--port", &port.to_string(), "--no-monitor"])
@@ -333,6 +337,7 @@ async fn real_process_stateful_auto_empty_tool_completion_with_tokens_reminder()
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_claude-code-proxy"));
     command
         .env_clear()
+        .envs(system_env::system_env())
         .env("HOME", dir.path())
         .env("XDG_CONFIG_HOME", dir.path().join("xdg-config"))
         .args(["serve", "--port", &port.to_string(), "--no-monitor"])

@@ -465,16 +465,17 @@ async fn forty_sessions_with_subagents_across_the_pool() {
         .map(|budget| budget.refused.load(Ordering::SeqCst))
         .sum();
     let requests = SESSIONS * AGENTS * TURNS;
-    // Stickiness: an agent's requests only ever move forward in the pool's
-    // order (a member it leaves was full: nothing reset), and seldom.
+    // Stickiness: an agent's requests seldom move. The pool keeps a
+    // conversation (the session) on its member, not each agent: while the
+    // session's agents run at once, one served elsewhere moves the
+    // session, and an agent can follow it to an earlier member that still
+    // had room, so the moves are counted, not ordered.
     let mut moves = 0;
     for accounts in by_agent.values() {
         let mut own = 0;
         for pair in accounts.windows(2) {
             if pair[0] != pair[1] {
-                let from = ORDER.iter().position(|name| *name == pair[0]).unwrap();
-                let to = ORDER.iter().position(|name| *name == pair[1]).unwrap();
-                assert!(to > from, "moved back: {accounts:?}");
+                assert!(ORDER.contains(&pair[1].as_str()), "{accounts:?}");
                 own += 1;
             }
         }

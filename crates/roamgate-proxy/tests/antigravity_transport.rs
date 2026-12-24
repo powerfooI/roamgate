@@ -1,5 +1,8 @@
 //! Production-library transport fixtures: synthetic credentials and verified loopback TLS only.
 //! Every environment-sensitive provider runs in its own child; the library is cfg(test)=false.
+
+#[path = "support/system_env.rs"]
+mod system_env;
 use axum::body::to_bytes;
 use bytes::Bytes;
 use claude_code_proxy::{
@@ -214,6 +217,7 @@ async fn child_configured(
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
         .env_clear()
+        .envs(system_env::system_env())
         .args(["--exact", "antigravity_transport_child", "--nocapture"])
         .env(CHILD_CASE, case)
         .env(CHILD_STREAM, if stream { "1" } else { "0" })
@@ -2044,10 +2048,10 @@ mod proxy_tests {
         }
     }
 
-    async fn strict_socks4_legacy_failure(scheme: &str, remote_dns: bool) {
-        // NEGATIVE compatibility rows only. The unchanged legacy builder probe
-        // proved the cached helper's extra NUL; never forgive/drop that byte in
-        // this strict proxy or advertise working strict SOCKS4/4a support.
+    async fn positive_socks4_matrix(scheme: &str, remote_dns: bool) {
+        // hyper-util 0.1.22 ends an empty SOCKS4 user id with one NUL, as the
+        // RFC asks (older releases sent a second one, which strict proxies
+        // refused): SOCKS4 and SOCKS4a now work end to end.
         for protocol in [Version::HTTP_11, Version::HTTP_2] {
             let origin = TlsServer::start(protocol, 200, None, success()).await;
             let proxy = FakeProxy::start(&origin, "127.0.0.1:0", false, ProxyKind::Socks4)
@@ -2063,7 +2067,7 @@ mod proxy_tests {
             );
             let proxy_url = proxy.url(scheme, false);
             for stream in [false, true] {
-                proxied_child(&origin, &proxy_url, "preheader-failure", stream, &base_url).await;
+                proxied_child(&origin, &proxy_url, "plain", stream, &base_url).await;
             }
             proxy.assert_connections(2);
             let observed = proxy.observed.socks.lock().unwrap();
@@ -2077,29 +2081,24 @@ mod proxy_tests {
                         && !request.origin_bearer_seen
                 );
                 let expected = if remote_dns {
-                    SocksAddress::Hostname(String::new())
+                    SocksAddress::Hostname("fixture.invalid".into())
                 } else {
                     SocksAddress::Ipv4(Ipv4Addr::LOCALHOST)
                 };
-                assert_eq!(
-                    request.address.as_ref(),
-                    Some(&expected),
-                    "preserve observed legacy framing failure, not a repaired protocol"
-                );
+                assert_eq!(request.address.as_ref(), Some(&expected));
             }
-            assert_origin(&origin, protocol, 0);
-            eprintln!("INHERITED_STRICT_SOCKS4_INCOMPATIBILITY_NOT_POSITIVE_SUPPORT");
+            assert_origin(&origin, protocol, 2);
         }
     }
 
     #[tokio::test]
-    async fn antigravity_transport_proxy_socks4_strict_rfc_failure_preserves_legacy_framing() {
-        strict_socks4_legacy_failure("socks4", false).await;
+    async fn antigravity_transport_proxy_socks4_with_an_empty_user_id_is_supported() {
+        positive_socks4_matrix("socks4", false).await;
     }
 
     #[tokio::test]
-    async fn antigravity_transport_proxy_socks4a_strict_rfc_failure_preserves_legacy_framing() {
-        strict_socks4_legacy_failure("socks4a", true).await;
+    async fn antigravity_transport_proxy_socks4a_with_an_empty_user_id_is_supported() {
+        positive_socks4_matrix("socks4a", true).await;
     }
 
     #[tokio::test]

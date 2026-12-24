@@ -1,4 +1,7 @@
 //! Process-level regression with isolated catalog, credentials and loopback upstream.
+
+#[path = "support/system_env.rs"]
+mod system_env;
 use axum::{Json, Router, http::HeaderMap, routing::post};
 use serde_json::{Value, json};
 use std::{
@@ -19,6 +22,7 @@ fn command(dir: &TempDir) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_claude-code-proxy"));
     // Avoid inherited credentials, routing overrides, proxy settings and logs.
     cmd.env_clear()
+        .envs(system_env::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("USERPROFILE", dir.path())
         .env("HOME", dir.path())

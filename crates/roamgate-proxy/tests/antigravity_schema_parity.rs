@@ -1,6 +1,9 @@
 //! Public, synthetic production-library contract tests. The library dependency is
 //! built without cfg(test); TLS verification and configuration use its normal APIs.
 //! The bundled private key is a public test asset, never an account credential.
+
+#[path = "support/system_env.rs"]
+mod system_env;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Router,
@@ -62,6 +65,7 @@ fn isolated(case: &str) {
             "--nocapture",
         ])
         .env_clear()
+        .envs(system_env::system_env())
         .env("HOME", directory.path().join("home"))
         .env("XDG_CONFIG_HOME", directory.path().join("config"))
         .env("XDG_STATE_HOME", directory.path().join("state"))

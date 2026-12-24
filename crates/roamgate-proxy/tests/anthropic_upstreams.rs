@@ -190,9 +190,12 @@ async fn start_mock(listed: &'static [&'static str]) -> Mock {
 fn upstreams(dir: &tempfile::TempDir, entries: Value) -> Upstreams {
     let key = dir.path().join("key");
     std::fs::write(&key, format!("{UPSTREAM_KEY}\n")).unwrap();
+    // The path as a JSON string's contents (a Windows path's backslashes
+    // escaped).
+    let path = serde_json::to_string(&key.display().to_string()).unwrap();
     let raw = entries
         .to_string()
-        .replace("{key}", &key.display().to_string());
+        .replace("{key}", &path[1..path.len() - 1]);
     upstream::parse(&serde_json::from_str(&raw).unwrap(), "test upstreams").unwrap()
 }
 

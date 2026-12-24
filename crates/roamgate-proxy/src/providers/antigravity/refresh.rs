@@ -860,6 +860,10 @@ mod tests {
         manager.shutdown().await.unwrap();
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Windows retries a refused connection until the deadline: no connect failure to observe"
+    )]
     #[tokio::test]
     async fn refresh_connect_insufficient_budget_and_shutdown_before_retry_are_safe() {
         let (_directory, manager) = fixture(
@@ -909,6 +913,10 @@ mod tests {
         assert_eq!(failure(&manager).await, AccessError::Closed);
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Windows retries a refused connection until the deadline: no connect failure to observe"
+    )]
     #[tokio::test]
     async fn refresh_connect_deadline_during_proven_presend_pause_is_not_uncertain() {
         let barrier = Arc::new(RetryBarrier::default());

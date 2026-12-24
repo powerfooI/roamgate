@@ -953,6 +953,10 @@ async fn antigravity_legacy_reqwest_socks5_ipv6_literal_is_a_known_wire_gap() {
     );
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "Windows resolves and connects literal IPv6 loopback differently: a measurement of Unix stacks"
+)]
 #[tokio::test]
 async fn antigravity_legacy_reqwest_local_socks5_ipv6_and_aaaa_only_are_measured_separately() {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -1197,7 +1201,7 @@ async fn antigravity_legacy_https_proxy_connect_omits_alpn_and_speaks_http1() {
 }
 
 #[tokio::test]
-async fn antigravity_legacy_reqwest_socks4_empty_userid_has_a_strict_rfc_wire_gap() {
+async fn antigravity_legacy_reqwest_socks4_empty_userid_ends_with_one_nul() {
     async fn terminated(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
         let mut value = Vec::new();
         for _ in 0..256 {
@@ -1224,17 +1228,17 @@ async fn antigravity_legacy_reqwest_socks4_empty_userid_has_a_strict_rfc_wire_ga
             socket.read_exact(&mut header).await.unwrap();
             assert_eq!(&header[..2], &[4, 1]);
             let userid = terminated(&mut socket).await;
-            // Strict RFC: this is already the socket request end, or the first
-            // byte of the SOCKS4a hostname. Do not consume/forgive a second NUL.
-            let next = tokio::time::timeout(Duration::from_millis(200), socket.read_u8()).await;
-            let extra = next.ok().and_then(Result::ok);
-            let remaining_domain = if scheme == "socks4a" && extra == Some(0) {
+            // Strict RFC: the request ends here, or the SOCKS4a hostname
+            // follows at once.
+            let domain = if scheme == "socks4a" {
                 Some(terminated(&mut socket).await)
             } else {
                 None
             };
+            let next = tokio::time::timeout(Duration::from_millis(200), socket.read_u8()).await;
+            let extra = next.ok().and_then(Result::ok);
             socket.write_all(&[0, 91, 0, 0, 0, 0, 0, 0]).await.unwrap();
-            (userid, extra, remaining_domain)
+            (userid, extra, domain)
         });
         let config = Config::default();
         let legacy = config
@@ -1253,16 +1257,12 @@ async fn antigravity_legacy_reqwest_socks4_empty_userid_has_a_strict_rfc_wire_ga
         );
         let (userid, extra, domain) = peer.await.unwrap();
         assert!(userid.is_empty());
-        // hyper-util before 0.1.22 sent an extra NUL after an empty user
-        // id; 0.1.22 sends none.
-        assert!(
-            matches!(extra, Some(0) | None),
-            "legacy extra-NUL hypothesis must be measured, not worked around in the proxy: {extra:?}"
-        );
+        // hyper-util before 0.1.22 sent a second NUL after an empty user id.
+        assert_eq!(extra, None, "nothing after the request");
         if scheme == "socks4a" {
             assert_eq!(domain.as_deref(), Some(b"fixture.invalid".as_slice()));
         }
-        eprintln!("BASELINE_STRICT_SOCKS4_EMPTY_USERID_EXTRA_NUL_OBSERVED");
+        eprintln!("BASELINE_STRICT_SOCKS4_EMPTY_USERID_SINGLE_NUL_OBSERVED");
     }
 }
 
