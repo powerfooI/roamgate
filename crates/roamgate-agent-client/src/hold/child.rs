@@ -198,6 +198,18 @@ fn start_env(command: &Map<String, Value>, mut env: Environ, drop: &[String]) ->
 /// runs on the account's directory, and a switch restarts it: the event
 /// says why.
 pub fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Option<Value> {
+    run_on_session_dir_for(command, env, std::process::id())
+}
+
+/// [`run_on_session_dir`] for the pane holder `holder_pid`: Roamgate does
+/// it itself for a holder started before holders did (one that does not
+/// say `session_dirs`), on this machine, before asking it to start the
+/// session, so that the session runs on its own directory all the same.
+pub fn run_on_session_dir_for(
+    command: &Map<String, Value>,
+    env: &mut Environ,
+    holder_pid: u32,
+) -> Option<Value> {
     use roamgate_accounts::{keychain::Keychain, session_dir};
     let session = command.get("account_session").and_then(Value::as_str)?;
     let account = env.get("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
@@ -223,7 +235,7 @@ pub fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Op
     };
     match session_dir::prepare(&dir, &account, keychain.as_ref()) {
         Ok(()) => {
-            let _ = session_dir::mark_holder(&dir, std::process::id());
+            let _ = session_dir::mark_holder(&dir, holder_pid);
             let _ = session_dir::mark_claude_code(&dir, version);
             env.insert(
                 "CLAUDE_CONFIG_DIR".into(),
@@ -420,6 +432,9 @@ impl Child {
         status.insert("child_pid".into(), json!(state.pid));
         status.insert("log_size".into(), json!(state.size));
         status.insert("epoch_offset".into(), json!(state.epoch_offset));
+        // It runs a session on an account on a directory of its own
+        // (run_on_session_dir): an older holder does not say so.
+        status.insert("session_dirs".into(), json!(1));
         status
     }
 

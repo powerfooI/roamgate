@@ -22,6 +22,14 @@ pub const DEFAULT_WEEKLY_LINE: f64 = 98.0;
 pub const HARD_CAP: f64 = 100.0;
 /// How far ahead the burn-aware projection looks (ms): about two readings.
 pub const PROJECTION_MS: i64 = 3 * 60_000;
+/// How far under its line (percent points, on every live window) an
+/// account must be to take sessions the chain moves: one a little under
+/// its line would be crossed again by the first sessions it takes.
+pub const TARGET_MARGIN: f64 = 5.0;
+/// What a session the chain moves onto an account is taken to use of it
+/// before the next reading (percent points): the sessions one walk moves
+/// spread over the accounts with room instead of all going to the first.
+pub const SESSION_SHARE: f64 = 2.0;
 
 /// The lines an account is judged at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -273,6 +281,42 @@ pub fn walk<'m>(
     walked
 }
 
+/// How far a member is under its lines (percent points): the least of its
+/// live windows'. A window it has no reading of (perso without a 5-hour
+/// window) is no data, not full: 100 with none at all.
+pub fn room(member: &Member, chain: &Chain, now_ms: i64) -> f64 {
+    let lines = member.lines.unwrap_or(chain.lines);
+    member
+        .windows
+        .iter()
+        .filter(|window| window_live(window, now_ms))
+        .map(|window| line_for(window, lines) - window.utilization)
+        .fold(100.0, f64::min)
+}
+
+/// Where a session the chain moves goes: the first of the walk with room
+/// for it, `TARGET_MARGIN` under its lines once the sessions already sent
+/// there by the same walk (`sent`, by name) took `SESSION_SHARE` each;
+/// when none has that room, the first of the walk, as before.
+pub fn spread_move<'m>(
+    chain: &Chain,
+    members: &'m [Member],
+    except: Option<&str>,
+    sent: &std::collections::HashMap<String, usize>,
+    now_ms: i64,
+    today: u8,
+) -> Option<&'m Member> {
+    let walked = walk(chain, members, except, None, now_ms, today);
+    walked
+        .iter()
+        .copied()
+        .find(|member| {
+            let taken = sent.get(&member.name).copied().unwrap_or(0) as f64 * SESSION_SHARE;
+            room(member, chain, now_ms) - taken >= TARGET_MARGIN
+        })
+        .or_else(|| walked.first().copied())
+}
+
 /// A move the chain makes, and the reading behind it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Move {
@@ -319,9 +363,9 @@ pub fn default_move(
     })
 }
 
-/// Where a session limited on `current` goes: the first of the walk, the
-/// limited account left out (its limit is known now, whatever its last
-/// reading said).
+/// Where a session limited on `current` goes: the first of the walk with
+/// room for it ([`spread_move`]), the limited account left out (its limit
+/// is known now, whatever its last reading said).
 pub fn limit_move<'m>(
     chain: &Chain,
     members: &'m [Member],
@@ -329,9 +373,14 @@ pub fn limit_move<'m>(
     now_ms: i64,
     today: u8,
 ) -> Option<&'m Member> {
-    walk(chain, members, Some(current), None, now_ms, today)
-        .into_iter()
-        .next()
+    spread_move(
+        chain,
+        members,
+        Some(current),
+        &std::collections::HashMap::new(),
+        now_ms,
+        today,
+    )
 }
 
 /// How far under its line a window must be for the chain to return to its
@@ -340,6 +389,9 @@ pub const RETURN_MARGIN: f64 = 5.0;
 /// A reading older than this (ms) never makes the chain return: it waits
 /// for a newer one (a rate-limited poll keeps the last one, as cached).
 pub const RETURN_FRESH_MS: i64 = 15 * 60_000;
+/// How long a session stays on the account the chain moved it to before
+/// any return (ms): a return never follows a move within minutes.
+pub const RETURN_DWELL_MS: i64 = 15 * 60_000;
 
 /// How long a window lasts (ms), from its label: `5h...` or `7d...`.
 fn period_ms(window: &UsageWindow) -> Option<i64> {
@@ -361,16 +413,24 @@ fn reset_since(window: &UsageWindow, since: i64) -> bool {
 }
 
 /// Why the chain may return to a member the chain moved away from at
-/// `since` (None: unknown): signed in, a fresh reading, no line crossed
-/// (nor projected), and each window it uses either reset since the move
-/// or under its line by [`RETURN_MARGIN`]. Some: the reading that says
-/// so (`5h reset, 7d at 53.0%`); None: not yet.
+/// `since`: a move of known time at least [`RETURN_DWELL_MS`] ago, signed
+/// in, a fresh reading, no line crossed (nor projected), at least one of
+/// its windows reset since the move (or no longer live), and each other
+/// window under its line by [`RETURN_MARGIN`]. An account merely under its
+/// line, with no reset since the move, is not one to go back to: the move
+/// away may have been its limit (a reading lags). Some: the reading that
+/// says so (`5h reset, 7d at 53.0%`); None: not yet (and never for a move
+/// of unknown time).
 pub fn ready_to_return(
     member: &Member,
     chain: &Chain,
     now_ms: i64,
     since: Option<i64>,
 ) -> Option<String> {
+    let since = since?;
+    if now_ms - since < RETURN_DWELL_MS {
+        return None;
+    }
     if !member.signed_in
         || member
             .read_at
@@ -381,12 +441,15 @@ pub fn ready_to_return(
     }
     let lines = member.lines.unwrap_or(chain.lines);
     let mut words = Vec::new();
+    let mut any_reset = false;
     for window in &member.windows {
         if !window_live(window, now_ms) {
+            any_reset = true;
             words.push(format!("{} reset", window.label));
             continue;
         }
-        let reset = since.is_some_and(|since| reset_since(window, since));
+        let reset = reset_since(window, since);
+        any_reset |= reset;
         if !reset && window.utilization > line_for(window, lines) - RETURN_MARGIN {
             return None;
         }
@@ -395,6 +458,9 @@ pub fn ready_to_return(
         } else {
             format!("{} at {:.1}%", window.label, window.utilization)
         });
+    }
+    if !any_reset && !member.windows.is_empty() {
+        return None;
     }
     Some(if words.is_empty() {
         "no reading past its lines".to_owned()

@@ -27,6 +27,7 @@ pub mod discovery;
 pub mod machines;
 pub mod model_step;
 pub mod own_account;
+pub mod proxy;
 pub mod rpc;
 pub mod shared;
 pub mod store;

@@ -96,7 +96,7 @@
       "kind": "data",
       "used_in": ["server/src/limit-resume/store.ts"],
       "format": "json",
-      "description": "sessions paused on a usage limit, version 1",
+      "description": "sessions paused on a usage limit, version 1; a record may also keep tasks_noted, the background agents (task id and limit) a note already asked the session to resume",
       "status": "inventoried"
     },
     "data:mr-cache/state.json": {
@@ -194,7 +194,7 @@
       "kind": "data",
       "used_in": ["server/src/profiles/profiles.ts"],
       "format": "json",
-      "description": "agent profile chosen per session, version 1: its account (profile) and launch profile (launch)",
+      "description": "agent profile chosen per session, version 1: its account (profile), pinned (true: the session stays on that account; the account chain and the Claude proxy's pool, which reads this file again as soon as it changes, keep it there until the hard cap), launch profile (launch), and a switch waiting for its background tasks (queued: pane_id, connection_id, params, profile, account, at)",
       "status": "inventoried"
     },
     "data:session-secret-*.json": {

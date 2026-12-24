@@ -1,0 +1,180 @@
+name: the account menu runs a Claude conversation on the chain's astra model step, Claude Code staying, and back
+family: agent_profile
+description: >
+  An account chain [Work, model:astra, Agy] that does not switch on its
+  own, Claude launched through a proxy (the launch profile Proxy, whose
+  ANTHROPIC_BASE_URL is fake-openai, listing Codex's models).
+  agent_profile.get offers the session the chain's model steps
+  (model_steps): none while it is a terminal (a pick is refused), the
+  newest plain astra model, answered by Codex, once it is a conversation.
+  agent_profile.model_step puts it on the step (a live model switch, the
+  session pinned) and, with step null, back on its account's Claude model.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  openai:
+    {
+      models:
+        [
+          claude-opus-parity,
+          gpt-6-astra,
+          gpt-6.3-astra-fast,
+          gpt-6.3-astra,
+          gpt-6.1-sol,
+        ],
+    }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Agy, agent: agy }
+            - {
+                name: Proxy,
+                agent: claude,
+                env: { ANTHROPIC_BASE_URL: "${FAKE_HTTP}" },
+              }
+          default: Claude
+          launch: Proxy
+          chain: { accounts: [Work, "model:astra", Agy], auto_switch: false }
+    .config/roamgate/session-profiles.json:
+      mode: "0600"
+      json:
+        version: 1
+        sessions:
+          11111111-2222-4333-8444-555555555555:
+            { profile: Work, at: "2025-12-31T23:00:00.000Z" }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+  fakes:
+    claude:
+      control:
+        set_model: { model: gpt-6.3-astra }
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: "Done: {{user_text}}",
+            session_id: "{{session_id}}",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply:
+      model_steps:
+        {
+          $exact: true,
+          bills: null,
+          proxy: true,
+          conversation: false,
+          chained: ["model:astra"],
+          on: null,
+          steps: [],
+        }
+  - call: agent_profile.model_step
+    params: { pane_id: p1, step: "model:astra" }
+    reply: { ok: false, reason: "Only a chat can run another model" }
+  - call: agent_profile.model_step
+    params: { pane_id: p1, step: Work }
+    error: { message: "step is not a model step (model:<family>)" }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply:
+      model_steps:
+        {
+          proxy: true,
+          conversation: true,
+          on: null,
+          steps:
+            [
+              {
+                $exact: true,
+                step: "model:astra",
+                family: astra,
+                model: gpt-6.3-astra,
+                provider: codex,
+              },
+            ],
+        }
+  - call: agent_profile.model_step
+    params: { pane_id: p1, step: "model:astra" }
+    reply:
+      {
+        ok: true,
+        session_id: 11111111-2222-4333-8444-555555555555,
+        step: "model:astra",
+      }
+  - expect_log: { contains: "conversation model switched", within_ms: 30000 }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply: { pinned: true, model_steps: { on: "model:astra" } }
+  - assert_file:
+      path: .config/roamgate/accounts/model-steps.json
+      json:
+        11111111-2222-4333-8444-555555555555:
+          { step: "model:astra", model: gpt-6.3-astra, at: "{{number}}" }
+  - call: agent_profile.model_step
+    params: { pane_id: p1, step: null }
+    reply: { ok: true, step: null }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply: { model_steps: { on: null } }
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - { kind: session, to: Work, ok: true }
+        - { kind: session, from: Work, to: "model:astra", ok: true }

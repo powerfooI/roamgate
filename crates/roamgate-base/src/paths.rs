@@ -141,7 +141,7 @@ pub fn change_time_ms(path: &Path) -> Option<f64> {
         )
     };
     // 100 ns intervals since 1601-01-01.
-    (read != 0).then(|| info.ChangeTime as f64 / 10_000.0 - 11_644_473_600_000.0)
+    (read != 0).then_some(info.ChangeTime as f64 / 10_000.0 - 11_644_473_600_000.0)
 }
 
 /// A temporary directory with a short real path, for Unix socket

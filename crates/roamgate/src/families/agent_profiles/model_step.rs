@@ -75,6 +75,27 @@ pub(super) async fn session_steps(
     (step, steps)
 }
 
+/// Who answers a model step's model: Codex for OpenAI's GPT families (the
+/// proxy routes a `gpt-*` model to its Codex provider), the bare family
+/// otherwise.
+pub(super) fn step_provider(model: &str) -> &'static str {
+    if model.starts_with("gpt-") {
+        "codex"
+    } else {
+        "other"
+    }
+}
+
+/// A step as the account menu shows it: `{step, family, model, provider}`.
+pub(super) fn step_view(step: &str, model: &str) -> Value {
+    json!({
+        "step": step,
+        "family": roamgate_connections::agent_profiles::model_step::model_family(step),
+        "model": model,
+        "provider": step_provider(model),
+    })
+}
+
 /// The model a move onto a step sets (`gpt-6.3-astra`), for what the user
 /// is told.
 pub(super) fn step_model(movement: &SessionMove) -> Option<&str> {

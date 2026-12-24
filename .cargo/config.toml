@@ -2,3 +2,10 @@
 # of targets.toml (xtask/src/main.rs).
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Processes cargo runs (tests, `cargo run`) keep the Claude proxy's log and
+# state under target/ instead of the user's ~/.local/state/claude-code-proxy
+# (roamgate-proxy/src/paths.rs). Installed binaries are not run by cargo, so
+# the live proxy keeps its real state directory.
+[env]
+CCP_STATE_DIR = { value = "target/test-state/claude-code-proxy", relative = true }

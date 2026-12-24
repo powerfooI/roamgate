@@ -60,6 +60,13 @@ complete -c roamgate -n '__fish_seen_subcommand_from voice' -l now
 complete -c roamgate -n '__fish_seen_subcommand_from voice' -l reset
 complete -c roamgate -n '__fish_seen_subcommand_from voice' -l json
 complete -c roamgate -n '__fish_seen_subcommand_from voice' -l help
+complete -c roamgate -n __fish_use_subcommand -a proxy -d 'the Claude API proxy that picks the account per request'
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -a 'serve models codex kimi cursor grok monitor version'
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -l port
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -l no-monitor
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -l full
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -l url
+complete -c roamgate -n '__fish_seen_subcommand_from proxy' -l help
 complete -c roamgate -n __fish_use_subcommand -a doctor -d 'diagnose the installation and suggest fixes'
 complete -c roamgate -n '__fish_seen_subcommand_from doctor' -l offline
 complete -c roamgate -n '__fish_seen_subcommand_from doctor' -l json

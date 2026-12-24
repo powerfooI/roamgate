@@ -1,0 +1,33 @@
+/* A model Claude Code can run on: its name, its provider as a badge. */
+.model-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 4px 1px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.model-step-chip > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.model-step-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-step-chip-provider {
+  flex: none;
+  padding: 0 5px;
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 1.5;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}

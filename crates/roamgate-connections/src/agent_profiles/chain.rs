@@ -7,7 +7,7 @@ use std::path::Path;
 
 use roamgate_accounts::chain::{
     Chain, Crossing, Lines, Member, Move, Return, WalkOrder, crossing, default_move, limit_move,
-    return_move, walk, weekday,
+    return_move, spread_move, walk, weekday,
 };
 use roamgate_accounts::{AuthState, UsagePoller};
 use serde_json::Value;
@@ -345,26 +345,31 @@ pub fn proactive(
         .then(|| default_move(chain, members, default, now_ms, today))
         .flatten();
     let mut moves = Vec::new();
+    // The sessions this walk sends to each account: they spread over the
+    // accounts with room (spread_move) instead of all going to the first.
+    let mut sent: HashMap<String, usize> = HashMap::new();
     for session in sessions {
         let members = &session_members(settings, members, steps, session);
         let Some(member) = members.iter().find(|member| member.name == session.at()) else {
             continue;
         };
         let crossed = crossing(member, chain, now_ms, session.pinned);
+        let follows = default_moved
+            .as_ref()
+            .is_some_and(|moved| !session.pinned && moved.from == session.at());
         let to = match (&default_moved, &crossed) {
-            // The default leaves for its preferred account: unpinned
-            // sessions on it follow.
-            (Some(moved), _) if !session.pinned && moved.from == session.at() => {
-                Some(moved.to.clone())
-            }
-            (_, Some(_)) => walk(chain, members, Some(&member.name), None, now_ms, today)
-                .first()
+            // The default leaves for its preferred account on its day:
+            // unpinned sessions on it follow.
+            (Some(moved), None) if follows => Some(moved.to.clone()),
+            // Past a line: the first account with room for it.
+            (_, Some(_)) => spread_move(chain, members, Some(&member.name), &sent, now_ms, today)
                 .map(|next| next.name.clone()),
-            _ => None,
+            (Some(_), None) | (None, None) => None,
         };
         let Some(to) = to.filter(|to| to != session.at()) else {
             continue;
         };
+        *sent.entry(to.clone()).or_default() += 1;
         let to_agent = agent_of(members, &to).unwrap_or("claude").to_owned();
         moves.push(SessionMove {
             cross_agent: to_agent != member.agent,
@@ -566,6 +571,99 @@ mod tests {
         }
     }
 
+    fn claude_chain() -> ChainSettings {
+        chain_settings(Some(
+            &json!({"profiles": normalize_profiles_settings(Some(&json!({
+                "list": [
+                    {"name": "A", "agent": "claude", "account": {"id": "a"}},
+                    {"name": "B", "agent": "claude", "account": {"id": "b"}},
+                    {"name": "C", "agent": "claude", "account": {"id": "c"}},
+                ],
+                "default": "A",
+                "chain": {"accounts": ["A", "B", "C"], "auto_switch": true,
+                          "lines": {"B": {"five_hour": 99}}},
+            })))}),
+        ))
+        .unwrap()
+    }
+
+    /// A member with the chain's own lines for it, as members() reads them.
+    fn lined(chain: &ChainSettings, name: &str, five: f64) -> Member {
+        Member {
+            lines: chain.lines.get(name).copied(),
+            ..member(name, "claude", five)
+        }
+    }
+
+    #[test]
+    fn the_sessions_one_walk_moves_spread_over_the_accounts_with_room() {
+        // ~20 sessions once left work for the same account at once and
+        // burned its 5-hour window within a minute.
+        let chain = claude_chain();
+        let members = vec![
+            member("A", "claude", 96.0),
+            // 8 points under its line of 99: room for two sessions.
+            lined(&chain, "B", 91.0),
+            member("C", "claude", 10.0),
+        ];
+        let sessions: Vec<_> = (1..=5)
+            .map(|n| session(&format!("p{n}"), "A", false))
+            .collect();
+        let (_, moves) = proactive(&chain, &members, &[], "A", &sessions, 0, 0);
+        let to: Vec<_> = moves.iter().map(|m| m.to.as_str()).collect();
+        assert_eq!(to, ["B", "B", "C", "C", "C"]);
+    }
+
+    #[test]
+    fn an_account_just_under_its_line_takes_no_moved_session() {
+        // An account at 96% with a line of 99 looked open, and was crossed
+        // again by the first sessions it took.
+        let chain = claude_chain();
+        let members = vec![
+            member("A", "claude", 96.0),
+            lined(&chain, "B", 96.0),
+            member("C", "claude", 10.0),
+        ];
+        let (_, moves) = proactive(
+            &chain,
+            &members,
+            &[],
+            "A",
+            &[session("p1", "A", false)],
+            0,
+            0,
+        );
+        assert_eq!(moves[0].to, "C");
+        // At the limit too.
+        let moved = reactive(&chain, &members, &[], &session("p", "A", true), 0, 0).unwrap();
+        assert_eq!(moved.to, "C");
+        // With no account that has room, the first of the walk still takes it.
+        let full = vec![
+            member("A", "claude", 100.0),
+            lined(&chain, "B", 96.0),
+            member("C", "claude", 97.0),
+        ];
+        let moved = reactive(&chain, &full, &[], &session("p", "A", true), 0, 0).unwrap();
+        assert_eq!(moved.to, "B");
+    }
+
+    #[test]
+    fn an_account_without_a_5_hour_reading_is_not_taken_as_full() {
+        // perso reads only its weekly windows.
+        let chain = claude_chain();
+        let weekly_only = Member {
+            windows: vec![window("7d", 2.0), window("7d fable", 0.0)],
+            ..member("B", "claude", 0.0)
+        };
+        let members = vec![
+            member("A", "claude", 100.0),
+            weekly_only,
+            member("C", "claude", 10.0),
+        ];
+        let moved = reactive(&chain, &members, &[], &session("p", "A", false), 0, 0).unwrap();
+        assert_eq!(moved.to, "B");
+    }
+
     #[test]
     fn crossing_a_line_moves_the_default_and_unpinned_sessions_only() {
         let chain = chain_settings(Some(&settings())).unwrap();
@@ -607,8 +705,11 @@ mod tests {
     #[test]
     fn what_the_chain_moved_goes_back_once_an_earlier_account_reset() {
         let chain = chain_settings(Some(&settings())).unwrap();
+        // Past the dwell, each window reset since the moves (at 0).
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS;
         let ready = |name: &str, agent: &str| Member {
-            read_at: Some(0),
+            read_at: Some(now),
+            windows: vec![reset_window("5h", 10.0, now)],
             ..member(name, agent, 10.0)
         };
         let members = vec![
@@ -630,19 +731,72 @@ mod tests {
                 Some(0),
             ),
         ];
-        let (default, moves) = returns(&chain, &members, &[], "Agy", Some(0), &sessions, 0, 0);
+        let (default, moves) = returns(&chain, &members, &[], "Agy", Some(0), &sessions, now, 0);
         assert_eq!(default.unwrap().to, "Work");
         let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
         // Pinned stays; a terminal goes back within its agent only.
         assert_eq!(panes, ["p1", "p4"]);
         assert_eq!(moves[0].to, "Work");
         assert!(moves[0].cross_agent);
-        assert_eq!(moves[0].returning.as_deref(), Some("5h at 10.0%"));
+        assert_eq!(moves[0].returning.as_deref(), Some("5h reset, at 10.0%"));
         assert_eq!(moves[1].to, "Agy 2");
         assert!(!moves[1].cross_agent);
         // The default the user chose stays.
-        let (default, _) = returns(&chain, &members, &[], "Agy", None, &[], 0, 0);
+        let (default, _) = returns(&chain, &members, &[], "Agy", None, &[], now, 0);
         assert!(default.is_none());
+        // Within the dwell after the move: nothing goes back yet.
+        let (default, moves) =
+            returns(&chain, &members, &[], "Agy", Some(0), &sessions, now - 1, 0);
+        assert!(default.is_none() && moves.is_empty());
+    }
+
+    /// 2026-12-21 20:13: gym left work for perso on a usage limit, and
+    /// 8 s later went "back" to model:astra, which read 82% under its 94%
+    /// line but had not reset. Under the line is not a reset: it stays.
+    #[test]
+    fn an_account_under_its_line_but_not_reset_is_not_gone_back_to() {
+        let chain = with_astra();
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS * 3;
+        let read = |name: &str, five: f64| Member {
+            read_at: Some(now),
+            ..member(name, "claude", five)
+        };
+        // The windows reset at 3_600_000, long before the move: not since.
+        let members = vec![read("Work", 99.0), read("Perso", 10.0), read("Agy", 10.0)];
+        let steps = vec![read("model:astra", 82.0)];
+        let moved_at = now - 8_000;
+        let (_, moves) = returns(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            None,
+            &[(on_proxy("p", "Perso"), Some(moved_at))],
+            now,
+            0,
+        );
+        assert!(moves.is_empty(), "{moves:?}");
+        // Even past the dwell, with no reset since the move: still stays.
+        let (_, moves) = returns(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            None,
+            &[(on_proxy("p", "Perso"), Some(0))],
+            now,
+            0,
+        );
+        assert!(moves.is_empty(), "{moves:?}");
+    }
+
+    /// A window that started again after `since` (it reset since then).
+    fn reset_window(label: &str, utilization: f64, now: i64) -> roamgate_accounts::UsageWindow {
+        roamgate_accounts::UsageWindow {
+            label: label.into(),
+            utilization,
+            resets_at: Some(roamgate_base::log::iso_millis(now + 5 * 3_600_000 - 1_000)),
+        }
     }
 
     #[test]
@@ -818,8 +972,10 @@ mod tests {
         );
         assert!(moves.is_empty());
         // Perso reset since the chain put it on the step: back on Perso.
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS;
         let ready = |name: &str| Member {
-            read_at: Some(0),
+            read_at: Some(now),
+            windows: vec![reset_window("5h", 10.0, now)],
             ..member(name, "claude", 10.0)
         };
         let members = vec![member("Work", "claude", 99.0), ready("Perso"), ready("Agy")];
@@ -830,7 +986,7 @@ mod tests {
             "Work",
             None,
             &[(on_step, Some(0))],
-            0,
+            now,
             0,
         );
         assert_eq!(moves.len(), 1);

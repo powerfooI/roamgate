@@ -50,6 +50,7 @@ roamgate-herdr = { path = "../roamgate-herdr" }
 roamgate-history = { path = "../roamgate-history" }
 roamgate-mr-reviews = { path = "../roamgate-mr-reviews" }
 roamgate-protocol = { path = "../roamgate-protocol" }
+roamgate-proxy = { path = "../roamgate-proxy" }
 roamgate-http = { path = "../roamgate-http" }
 roamgate-notify = { path = "../roamgate-notify" }
 roamgate-phone = { path = "../roamgate-phone" }

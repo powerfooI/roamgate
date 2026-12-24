@@ -1,0 +1,47 @@
+{
+  "method": "agent_profile.model_step",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/agent_profiles.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      },
+      "step": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["pane_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "step": {
+        "type": ["string", "null"]
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": ["ok"]
+  },
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "status": "typed",
+  "x-typed-from": "crates/roamgate/src/families/agent_profiles.rs"
+}

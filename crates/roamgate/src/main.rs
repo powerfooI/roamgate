@@ -104,6 +104,7 @@ async fn serve(args: Vec<String>) -> ExitCode {
             "debug" => roamgate::debug_cmd::cli(&args),
             "voice" => roamgate::families::voice::cli(&args),
             "setup" => roamgate::families::voice::setup_cli(&args).await,
+            "proxy" => proxy_cli(args),
             "update" | "rollback" => roamgate::families::update::cli(&command, &args).await,
             // `roamgate help herdr` is herdr's own help (DELEGATED_HELP),
             // which its family's code prints.
@@ -115,5 +116,20 @@ async fn serve(args: Vec<String>) -> ExitCode {
                 roamgate::cli::Done::Serve(entries) => roamgate::front::run(&[], entries).await,
             },
         }),
+    }
+}
+
+/// `roamgate proxy ...`: the Claude API proxy's own command line, on a
+/// thread of its own since it builds its own runtime.
+fn proxy_cli(args: Vec<String>) -> u8 {
+    let mut argv = vec!["roamgate proxy".to_owned()];
+    argv.extend(args);
+    match std::thread::spawn(move || claude_code_proxy::cli::run(argv)).join() {
+        Ok(Ok(())) => 0,
+        Ok(Err(error)) => {
+            eprintln!("roamgate proxy: {error:#}");
+            1
+        }
+        Err(_) => 1,
     }
 }

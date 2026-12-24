@@ -6,6 +6,217 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.145
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+A session on an account runs on its own directory even when its pane holder
+is older than that, so a switch of its account needs no restart.
+
+- agent socket `hold`: a pane holder says `session_dirs: 1` with its status
+  (it runs a session on an account on a directory of its own). For a holder
+  that does not (started before holders did, kept alive across updates with
+  its pane), Roamgate prepares the session's directory itself, when the
+  holder (`holder_pid`) is a `roamgate-hold` process on its machine (Linux),
+  and starts the session there; elsewhere a switch still restarts it.
+  Family: conversation.
+
+## 1.144
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- The proxy's pool honours a session's pin (`pinned` in
+  `session-profiles.json`, which it reads again as soon as the file
+  changes): a pinned session is served by its account, past its lines,
+  until the hard cap; a usage limit or the hard cap sends it on to the
+  pool's other members, as the account chain moves a pinned session, and
+  the proxy logs `pinned session served off its account`. `pool account
+  chosen` says `pinnedTo`. Unpinned sessions keep the pool's pick.
+  Scenario `connections/proxy-pool-pin`. Family: agent_profiles.
+
+## 1.143
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- A node (`roamgate node --listen`) supervises the machine's own
+  `roamgate proxy serve`, as the server does: its agent_profiles family
+  stays the home's for every call, but the machine's Claude panes reach
+  the proxy on that machine. The node's supervisor reads the machine's
+  settings and accounts in the user's data root (the one `roamgate node
+  accounts` writes), not the node's `ROAMGATE_DATA_ROOT`, and writes its
+  `proxy/state.json` there; a proxy that is not Roamgate's on the port is
+  reported `foreign` and left alone. Every supervised proxy now runs with
+  `ROAMGATE_DATA_ROOT` set to its supervisor's data root. Family:
+  agent_profiles.
+
+## 1.142
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- Roamgate supervises `roamgate proxy serve` while any launch profile's
+  `ANTHROPIC_BASE_URL` is `http://127.0.0.1:18765` (and
+  `profiles.proxy.enabled` is on), not only the default launch profile's:
+  a model profile alone (Claude Code answered by GPT through the proxy's
+  Codex backend, Claude itself starting as installed) keeps it running.
+  The account pool (`CCP_ROAMGATE_POOL=1`) and the direct path while it is
+  down stay tied to the default launch profile: without it, Claude
+  requests pass through on the caller's own credentials. A proxy of this
+  build whose pool is not as wanted is handed over; `state.json` says
+  `pool`. Family: agent_profiles.
+
+## 1.141
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- New method `agent_profile.model_step {pane_id, step}`: the account
+  menu's pick of one of the chain's model steps (`model:astra`) for a
+  Claude conversation through a proxy: Claude Code stays, its model is
+  switched live to the step's newest model (as the chain does), the
+  session is pinned; `step: null` gives back its account's Claude
+  model. Refused (`ok: false`, `reason`) for a terminal session or
+  without a proxy. `agent_profile.switch` of a session on a step gives
+  its model back first. Family: agent_profile.
+- `agent_profile.get` answers `model_steps`: `bills` (the user's own
+  Codex account the steps' answers bill: `profile`, `usage_key`, or
+  null), `proxy` (the session's
+  profile goes through a proxy that is up), `conversation`, `chained`
+  (the chain's model steps), `on` (the step it is on) and `steps`
+  (those it can take: `step`, `family`, `model`, `provider`,
+  `codex` for a GPT family). Family: agent_profile.
+
+## 1.140
+
+inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5
+
+- `agent_chat.models` on an AGY pane lists AGY's own models, from the
+  `model` configuration option AGY's `session/new` and `session/load` give
+  (`source: "agent"`), never the launch profile's Claude catalog. The list
+  is asked by setting that option to its current value; switching still
+  goes through `session/set_model`. Family: agent_chat.
+- `agent_profile.get` on a conversation pane whose running agent is not
+  Claude (a conversation moved to AGY keeps its Claude session id): it says
+  `agent` (the one that runs), `profile` (that agent's own profile), `account:
+  null` and the conversation's `model`, and leaves out `launch`, `label`,
+  `usage`, `returns_at` and `returns_to`, which were the Claude session's.
+  Family: agent_profiles.
+
+## 1.139
+
+inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5
+
+- New command `roamgate proxy` (`serve`, `models`, `codex|kimi|cursor|grok
+  auth`, `monitor`, `version`): the Claude API proxy, brought in as
+  crates/roamgate-proxy. Family: cli.
+- Roamgate supervises `roamgate proxy serve` while the default launch
+  profile's `ANTHROPIC_BASE_URL` is `http://127.0.0.1:18765` and
+  `profiles.proxy.enabled` is on: started detached (`CCP_ROAMGATE_POOL=1`,
+  its output in `<data>/proxy/proxy.log`, its state in
+  `<data>/proxy/state.json`), checked every 10 s, started again after two
+  failed checks, and replaced by a new binary's with a drain (the new one
+  shares the port, then the old one gets SIGTERM; `POST /control/drain`
+  first on Windows). While it is off or down, new Claude panes start
+  without the proxy's `ANTHROPIC_BASE_URL` (the direct path), and the
+  account chain stops moving Claude sessions the pool serves. New
+  `exec.md` rows: `program kill`, `program taskkill`,
+  `spawn families/agent_profiles/proxy.rs#start`. Family: agent_profiles.
+- `profiles.proxy` (`enabled`, default true; `hold_when_full_minutes`,
+  0 to 1440, default 15) is normalised, validated, taken by
+  `settings.profiles.update` and returned by `settings.profiles.get`
+  (vectors in `contract/vectors/agent-profiles.json`). Family: settings.
+- The proxy's pool: each Claude request goes to a member of the chain
+  (its Claude accounts and model steps, in order) with room, a
+  conversation stays on its member, a usage limit before the first byte
+  is replayed on the next member, a request waits while every member is
+  full. Answers name their member in `x-claude-code-proxy-account`;
+  `/healthz` says the proxy's `build`, `pid` and `pool`. Family:
+  agent_profiles.
+
+- `env.md` lists `ROAMGATE_PROXY_HANDOVER`, which the proxy supervisor
+  sets on the `roamgate proxy serve` it starts to take over from a running
+  one. Family: agent_profiles.
+
+## 1.138
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+- The account chain's return after a reset (`return_after_reset`) now needs
+  a move of known time at least 15 minutes old and, on the account it goes
+  back to, a window that reset since the move: an account merely under its
+  line by the margin is no longer gone back to (a session left work on a
+  limit and was sent "back" to model:astra 8 s later, at 82%). The return
+  vectors (`contract/vectors/account-chain.json`) say so. Family:
+  agent_profiles.
+- limit_resume asks a session that goes on (not paused by a limit itself,
+  idle) to resume its background agents a usage limit stopped, once per
+  agent and limit, 2 minutes after their notification: a message in its
+  queue listing them (task id, model, Claude Code's words), read from each
+  notification's structured `origin.failure`. `limit-resume.json` records
+  may keep `tasks_noted`. Family: limit_resume.
+- The notice of a usage limit no account of the chain can take says when
+  it resumes: "Every account of the chain is full: not moved. It resumes at
+  HH:MM (the limit's reset)." Family: limit_resume.
+
+## 1.137
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+The account chain spreads the sessions it moves, and a session skipped on
+one usage limit is handed to the chain again at its next one.
+
+- The chain's moves (past an account's line, and at a usage limit): a
+  session goes to the first account of the walk with room for it, at
+  least 5 points under its lines on every live window once the sessions the
+  same walk already sent there took 2 points each; when none has that room,
+  the first of the walk as before. A window an account has no reading of
+  is no data, not full. Family: agent_profiles.
+- `limit-resume.json`'s `skip` holds only for the limit it was said on (the
+  record's `seen`): a later limit of the same session is scheduled (and
+  handed to the account chain) and the old skip goes. `limit_resume.skip`
+  marks the pause's limit as seen. Family: limit_resume.
+- A usage limit the chain has nowhere to move from says so on the pane:
+  `Not moved to another account: no account of the chain has room. It
+  resumes at the limit's reset.` Family: limit_resume.
+
+## 1.136
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+A switch only the session's background tasks stand in the way of waits for
+them instead of being refused.
+
+- rpc `agent_profile.switch`: when a conversation's restart is refused only
+  because background tasks run, the user's switch answers `ok: true,
+  queued: true, waits: "background"` (with `session_id`, `profile`,
+  `account` and a `reason` saying so) and is kept with the session; it is
+  applied, through the same restart, once the tasks end (checked every
+  10 s, dropped after a day), and the session's chat gets a notice.
+  `queue: false` (the account chain's own moves) refuses as before, now
+  with `waits: "background"`; `cancel: true` drops the queued switch
+  (`cancelled`). A later switch replaces it. Family: agent_profiles.
+- rpc `agent_profile.get`: `queued` (`profile`, `account`, `at`, `waits`)
+  while a switch waits. Family: agent_profiles.
+- storage `data:session-profiles.json`: a session's choice may hold
+  `queued` (the pane, its connection, the switch's own parameters, the
+  profile it goes to, when it was asked), kept across restarts. Family:
+  agent_profiles.
+
+## 1.135
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+MCP logins kept as one live copy per machine, so a server that rotates its
+refresh token on each use never sees a spent one again.
+
+- storage `data:accounts`: each Claude account's `.credentials.json`
+  `mcpOAuth` (on macOS its Keychain item's) takes every 5 s each server's
+  freshest login among the accounts, the user's own file and the
+  conversations' own directories (a directory whose credentials Claude
+  Code saved over the link gives its MCP logins back server by server,
+  even when the account's sign-in stays), written under Claude Code's own
+  locks on the account's directory (`.oauth_refresh.lock`,
+  `.storage-write.lock`, `<dir>.lock`), never older over newer. Family:
+  agent_profiles.
+
 ## 1.134
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

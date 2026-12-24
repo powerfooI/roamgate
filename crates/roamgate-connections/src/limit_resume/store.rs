@@ -16,6 +16,8 @@ use roamgate_base::paths::DataContext;
 use serde_json::{Map, Value, json};
 
 pub const MAX_SESSIONS: usize = 2000;
+/// How many noted background agents a session's record keeps.
+pub const MAX_TASKS_NOTED: usize = 50;
 
 /// May this process write the file now (the family's owner)? An error
 /// says why not.
@@ -145,7 +147,11 @@ impl LimitResumeStore {
             all.shift_remove(session_id);
             let empty = !next.contains_key("seen")
                 && !next.contains_key("resumed")
-                && !next.get("skip").is_some_and(truthy);
+                && !next.get("skip").is_some_and(truthy)
+                && !next
+                    .get("tasks_noted")
+                    .and_then(Value::as_array)
+                    .is_some_and(|noted| !noted.is_empty());
             if !empty {
                 all.insert(session_id.into(), next);
             }
@@ -184,6 +190,34 @@ impl LimitResumeStore {
         self.change(session_id, |record| {
             record.insert("resumed".into(), json!(resets_at));
             record.insert("resumed_at".into(), json!(at));
+        })
+    }
+
+    /// The background agents a note already asked the session to resume
+    /// (each once per limit: [`crate::usage_limit::LimitStoppedTask::key`]).
+    pub fn tasks_noted(&self, session_id: &str) -> Vec<String> {
+        self.get(session_id)
+            .and_then(|record| record.get("tasks_noted").cloned())
+            .and_then(|value| value.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|key| key.as_str().map(str::to_owned))
+            .collect()
+    }
+
+    /// Notes that the session was asked to resume `keys` (the last
+    /// [`MAX_TASKS_NOTED`] kept).
+    pub fn note_tasks(&self, session_id: &str, keys: &[String]) -> Result<(), String> {
+        let mut noted = self.tasks_noted(session_id);
+        for key in keys {
+            if !noted.contains(key) {
+                noted.push(key.clone());
+            }
+        }
+        let skip = noted.len().saturating_sub(MAX_TASKS_NOTED);
+        let noted: Vec<String> = noted.into_iter().skip(skip).collect();
+        self.change(session_id, |record| {
+            record.insert("tasks_noted".into(), json!(noted));
         })
     }
 

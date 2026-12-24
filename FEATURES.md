@@ -1183,6 +1183,9 @@ Inspector state is scoped to each checkout; see
   running or not (that turn keeps its model). The chat says which model it
   is now, or why Claude refused it, and the choice holds when the process
   restarts (idle stop, hand-back) until the session has answered with it.
+  On an agent that lists its own models (AGY, maki, Codex), the picker shows
+  only those, the one it runs marked: AGY's are its `model` option (Gemini,
+  and the Claude models AGY itself runs), never the profile's catalog.
   `/mcp` opens the session's MCP servers: each one's state, where it comes
   from and its tools, with Reconnect, Enable or Disable (kept for the
   project, in the terminal too) and Sign in for one that needs it. A
@@ -1265,18 +1268,38 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   session a usage limit stops goes on with the next account (another
   agent's through the conversation handoff, "Continued on <account>" in
   its chat), and with **Go back once a limit resets** what it moved
-  returns to an earlier account as soon as its 5-hour window resets
-  (the Usage view numbers the order and says when your own sign-in goes
-  back); a session pinned to its account stays there until 100 %;
+  returns to an earlier account once a window of it reset since the move,
+  and never within 15 minutes of the move (an account merely under its
+  line is not gone back to) (the Usage view numbers the order and says when your own sign-in goes
+  back); the sessions it moves at once spread over the accounts with room
+  (an account takes them only 5 points under its lines, less for each one
+  it already took), not all onto the first; a session skipped on one limit
+  is moved on again at its next; when no account has room, its chat says
+  so and it resumes at the reset; a session pinned to its account stays there until 100 %;
   a chain step can be a model (`model:astra`): a Claude conversation
-  run through a proxy that also serves Codex (claude-code-proxy) goes
+  run through a proxy that also serves Codex (Roamgate's own) goes
   on with the newest Codex astra in the same session, its model switched
   live, and gets its own model back once its account resets;
+  Claude panes on the **Proxy** launch profile go through Roamgate's own
+  Claude proxy (`roamgate proxy`), which picks the account per request
+  from the chain: a conversation stays on its account while it has room,
+  a usage limit is replayed on the next account before you see it, Codex
+  astra serves once the first accounts are at their lines (and the
+  conversation comes back to Claude once one resets), and a request waits
+  while every account is full (**Claude through Roamgate's proxy** and its
+  wait in Settings, Profiles; off, new panes start on the direct path);
   each session's profile menu offers **Pin to**, **Unpin** and **Move
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**
   and **Run with**, the session's own account usage under its
-  header, and a link to the Usage view. Your own `claude` and `codex` (a plain one in a terminal,
+  header, and a link to the Usage view. A switch that needs a restart
+  while the conversation runs background tasks (a restart would stop
+  them) waits for them instead of being refused: the pane shows "Switch to
+  <account> waits for background tasks" with **Cancel**, and the switch is
+  made, with a note in the chat, as soon as they end. A conversation on
+  an account runs on a directory of its own, so a switch of its account
+  needs no restart, also in a pane opened before Roamgate did that (from
+  its next start or restart on). Your own `claude` and `codex` (a plain one in a terminal,
   a session that chose no account) run on the account the Usage view
   names for them, which moves with the chain. Coming from clauth, the
   settings offer to import its accounts, chain and lines; **Take over from
@@ -1299,7 +1322,12 @@ profiles](docs/DEPLOYMENT.md#account-profiles).
   it already. **Resume now** sends it at once; **Don't resume** leaves that
   session to you (**Resume at the reset** undoes it). Ranger sees the pause
   too. The switch, the margin and the message are in Preferences >
-  Sessions. See [Resuming after a usage
+  Sessions. A session that goes on while background agents of its own
+  stopped on a usage limit (their model's or account's) is asked once,
+  idle, two minutes after they stopped, to resume them by their ids, or to
+  start them again on its own model when theirs is still limited. When no
+  account of the chain can take a limited session, its chat says so with
+  the time it resumes. See [Resuming after a usage
 limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   A message queued in a Claude chat can be taken back before the agent
   reads it (the cross beside **Queued**) or into the box to edit (the

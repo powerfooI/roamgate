@@ -42,6 +42,11 @@ export type SessionProfile = {
   label?: string;
   /** The account chain leaves the session on its profile. */
   pinned?: boolean;
+  /**
+   * A switch the user asked for that waits for the session's background
+   * tasks to end (a restart would stop them); applied once they do.
+   */
+  queued?: QueuedSwitch | null;
   default: string;
   profiles: OfferedProfile[];
   limit?: UsageLimit | null;
@@ -54,7 +59,51 @@ export type SessionProfile = {
   model?: string;
   /** Exact usage, from the session's Claude mod (when it runs one). */
   usage?: SessionUsage;
+  /** The other models the chain can run Claude Code on (its model steps). */
+  model_steps?: ModelSteps;
 };
+
+/** One of the chain's model steps a session can take: Claude Code stays,
+ * another provider's model answers through the proxy. */
+export type ModelStepOffer = {
+  /** "model:astra". */
+  step: string;
+  family: string;
+  /** The newest model of the family the proxy lists ("gpt-6.3-astra"). */
+  model: string;
+  /** Who answers it ("codex"). */
+  provider: string;
+};
+
+/** What the account menu offers beyond accounts (agent_profile.get). */
+export type ModelSteps = {
+  /** The sign-in the answers bill (the user's own Codex account). */
+  bills: { profile: string; usage_key?: string | null } | null;
+  /** The session goes through a proxy that is up. */
+  proxy: boolean;
+  /** The session is a chat (the model switches live). */
+  conversation: boolean;
+  /** The chain's model steps. */
+  chained: string[];
+  /** The step the session is on. */
+  on: string | null;
+  steps: ModelStepOffer[];
+};
+
+/** A switch waiting for the session's background tasks to end. */
+export type QueuedSwitch = {
+  /** The profile it goes to. */
+  profile: string;
+  account?: string | null;
+  /** When it was asked (ms). */
+  at?: number;
+  waits: "background";
+};
+
+/** "Switch to perso waits for background tasks". */
+export function queuedSwitchWords(queued: QueuedSwitch): string {
+  return `Switch to ${queued.account ?? queued.profile} waits for background tasks`;
+}
 
 /** What a session's Claude mod last said of its usage. */
 export type SessionUsage = {
@@ -253,6 +302,27 @@ export async function switchSessionProfile(
   }
 }
 
+/** Drops the switch queued for the pane's session (it stays as it is). */
+export async function cancelQueuedSwitch(
+  client: ConnectionClient,
+  paneId: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const current = sessionProfileOf(client.connectionId, paneId);
+  try {
+    await client.call("agent_profile.switch", {
+      pane_id: paneId,
+      cancel: true,
+      ...(current.data?.session_id
+        ? { session_id: current.data.session_id }
+        : {}),
+    });
+    await refreshSessionProfile(client, paneId);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: (error as Error).message };
+  }
+}
+
 /** Pins the pane's session to its profile (the account chain leaves it
  * there but past an account's hard cap), or unpins it. */
 export async function pinSession(
@@ -265,6 +335,35 @@ export async function pinSession(
     await refreshSessionProfile(client, paneId);
     return { ok: true };
   } catch (error) {
+    return { ok: false, reason: (error as Error).message };
+  }
+}
+
+/** Runs the pane's chat on one of the chain's model steps (Claude Code
+ * stays, pinned there), or, with null, back on its account's Claude. */
+export async function pickModelStep(
+  client: ConnectionClient,
+  paneId: string,
+  step: string | null,
+): Promise<{ ok: boolean; reason?: string }> {
+  const key = keyOf(client.connectionId, paneId);
+  const current = sessionProfileOf(client.connectionId, paneId);
+  if (current.switching) return { ok: false, reason: "A switch is running" };
+  update(key, { switching: step ?? "Claude", error: null });
+  try {
+    const result = (await client.call("agent_profile.model_step", {
+      pane_id: paneId,
+      step,
+    })) as { ok?: boolean; reason?: string };
+    const ok = result?.ok === true;
+    await refreshSessionProfile(client, paneId);
+    const reason = ok
+      ? undefined
+      : (result?.reason ?? "The switch was refused");
+    update(key, { switching: null, error: reason ?? null });
+    return ok ? { ok } : { ok, reason };
+  } catch (error) {
+    update(key, { switching: null, error: (error as Error).message });
     return { ok: false, reason: (error as Error).message };
   }
 }
@@ -300,7 +399,15 @@ export function useSessionProfile(
     (pinned: boolean) => pinSession(client, paneId, pinned),
     [client, paneId],
   );
-  return { ...entry, switchTo, pin };
+  const cancelQueued = useCallback(
+    () => cancelQueuedSwitch(client, paneId),
+    [client, paneId],
+  );
+  const modelStep = useCallback(
+    (step: string | null) => pickModelStep(client, paneId, step),
+    [client, paneId],
+  );
+  return { ...entry, switchTo, pin, cancelQueued, modelStep };
 }
 
 /** This browser's time zone. */

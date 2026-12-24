@@ -1,0 +1,86 @@
+name: a session that goes on is asked once to resume the background agents a usage limit stopped
+family: limit_resume
+description: >
+  A terminal Claude whose last turn answered, with a background agent the
+  usage limit stopped (Claude Code's task notification with a structured
+  origin.failure, error type rate_limit). The session itself is not paused,
+  so its account goes on: two minutes after the notification, idle, it is
+  asked once to resume that agent, by its task id. Later looks never ask
+  again for the same agent and limit (2026-12-21: gym's agents stayed
+  stopped on gpt-6.3-astra's limit while the session went on).
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+  files:
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:58:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            timestamp: "2025-12-31T23:58:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              { role: assistant, content: [{ type: text, text: "Done." }] },
+          }
+        - type: attachment
+          uuid: n1
+          isSidechain: false
+          timestamp: "2025-12-31T23:59:30.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          attachment:
+            type: queued_command
+            commandMode: task-notification
+            prompt: "<task-notification>\n<task-id>adba4893bc238c3cc</task-id>\n<status>failed</status>\n<summary>Agent \"Diagnose and fix odd movement\" failed: Agent terminated early due to an API error: You've hit your 5-hour limit</summary>\n</task-notification>"
+            origin:
+              kind: task-notification
+              producer: session-task
+              failure:
+                message: "You've hit your 5-hour limit · resets 12:40am"
+                details: "error type rate_limit, HTTP 429, model sent to the API: gpt-6.3-astra"
+steps:
+  - login: {}
+  - connect: {}
+  - advance: 5000
+  - herdr_calls: { method: agent.prompt, count: 0 }
+  # Two minutes after the notification (and the minute's look after it).
+  - advance: 180000
+  - herdr_calls:
+      method: agent.prompt
+      count: 1
+      calls:
+        [
+          {
+            params: { target: p1, text: "{{contains:adba4893bc238c3cc}}" },
+            valid: true,
+          },
+        ]
+    retry: 10000
+  - expect_log:
+      {
+        contains: "background agents a usage limit stopped: the session is asked to resume them",
+        within_ms: 10000,
+      }
+  # Never twice for the same agent and limit.
+  - advance: 180000
+  - herdr_calls: { method: agent.prompt, count: 1 }

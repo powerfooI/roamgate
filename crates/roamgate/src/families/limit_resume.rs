@@ -463,9 +463,19 @@ async fn fall_back(
                 .to_owned();
             continue;
         }
-        if answer.get("unchanged").is_none()
-            && let Some(resumer) = resumer.get().and_then(WeakLimitResumer::upgrade)
-        {
+        if answer.get("unchanged").is_some() {
+            // Nowhere to go: said on the pane, the pause waits for the reset.
+            super::standalone::tell(
+                &cx,
+                "internal.conversation.notice",
+                json!({
+                    "connection_id": connection_id,
+                    "pane_id": pane_id,
+                    "kind": "account",
+                    "text": roamgate_connections::usage_limit::chain_full_notice(resets_at),
+                }),
+            );
+        } else if let Some(resumer) = resumer.get().and_then(WeakLimitResumer::upgrade) {
             let _ = resumer.set_skip(&connection_id, &pane_id, true).await;
         }
         return;
