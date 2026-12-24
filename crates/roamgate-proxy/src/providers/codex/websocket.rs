@@ -249,6 +249,7 @@ static WEBSOCKET_TLS_CONFIG: once_cell::sync::Lazy<Arc<rustls::ClientConfig>> =
         }
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         // ring keeps the TLS stack the proxy was built with.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         Arc::new(
             rustls::ClientConfig::builder_with_provider(provider)

@@ -90,6 +90,7 @@ impl TlsServer {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+        #[allow(deprecated)]
         let mut config = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certificates, key)
@@ -869,6 +870,7 @@ mod retry_tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+        #[allow(deprecated)]
         let mut config = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certificates, key)
@@ -1327,6 +1329,7 @@ mod proxy_tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+        #[allow(deprecated)]
         let mut config = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certificates, key)

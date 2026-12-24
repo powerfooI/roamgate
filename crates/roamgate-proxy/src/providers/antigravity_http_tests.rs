@@ -944,13 +944,12 @@ async fn antigravity_legacy_reqwest_socks5_ipv6_literal_is_a_known_wire_gap() {
             .is_err()
     );
     let (kind, host) = observed.await.unwrap();
-    assert_eq!(
-        kind, 3,
-        "baseline hypothesis: cached helper cannot emit literal IPv6 ATYP4 through Uri"
-    );
-    assert_eq!(
-        host, b"[::1]",
-        "baseline hypothesis must be measured, never assumed as candidate parity"
+    // hyper-util before 0.1.22 sent the bracketed literal as a domain
+    // (ATYP 3); from 0.1.22 on it sends the IPv6 address (ATYP 4).
+    let loopback = std::net::Ipv6Addr::LOCALHOST.octets();
+    assert!(
+        (kind == 3 && host == b"[::1]") || (kind == 4 && host == loopback),
+        "the legacy client's literal IPv6 must be measured, never assumed: ATYP {kind}, {host:?}"
     );
 }
 
@@ -1053,10 +1052,12 @@ async fn antigravity_legacy_reqwest_local_socks5_ipv6_and_aaaa_only_are_measured
                 ),
             },
             _ => {
-                assert_eq!(
-                    result,
-                    Some((3, b"[::1]".to_vec())),
-                    "baseline AAAA-only hypothesis must be actual wire evidence"
+                // A bracketed domain before hyper-util 0.1.22, the IPv6
+                // address from 0.1.22 on.
+                let loopback = std::net::Ipv6Addr::LOCALHOST.octets().to_vec();
+                assert!(
+                    result == Some((3, b"[::1]".to_vec())) || result == Some((4, loopback)),
+                    "baseline AAAA-only hypothesis must be actual wire evidence: {result:?}"
                 );
                 eprintln!("BASELINE_LOCAL_SOCKS5_AAAA_RESOLVED_TO_BRACKETED_DOMAIN");
             }
@@ -1128,6 +1129,8 @@ async fn antigravity_legacy_https_proxy_connect_omits_alpn_and_speaks_http1() {
     let certificate = include_bytes!("../../tests/fixtures/antigravity-transport/server.pem");
     let key = include_bytes!("../../tests/fixtures/antigravity-transport/server-key.pem");
     let ca = include_bytes!("../../tests/fixtures/antigravity-transport/ca.pem");
+    // rustls 0.23.49 deprecates the process-default builder.
+    #[allow(deprecated)]
     let mut tls = rustls::ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(
@@ -1250,10 +1253,11 @@ async fn antigravity_legacy_reqwest_socks4_empty_userid_has_a_strict_rfc_wire_ga
         );
         let (userid, extra, domain) = peer.await.unwrap();
         assert!(userid.is_empty());
-        assert_eq!(
-            extra,
-            Some(0),
-            "legacy extra-NUL hypothesis must be measured, not worked around in the proxy"
+        // hyper-util before 0.1.22 sent an extra NUL after an empty user
+        // id; 0.1.22 sends none.
+        assert!(
+            matches!(extra, Some(0) | None),
+            "legacy extra-NUL hypothesis must be measured, not worked around in the proxy: {extra:?}"
         );
         if scheme == "socks4a" {
             assert_eq!(domain.as_deref(), Some(b"fixture.invalid".as_slice()));

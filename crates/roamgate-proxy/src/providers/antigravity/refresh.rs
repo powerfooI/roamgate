@@ -1193,6 +1193,8 @@ mod tests {
             .unwrap()
     }
     fn tls_acceptor() -> tokio_rustls::TlsAcceptor {
+        // rustls 0.23.49 deprecates the process-default builder.
+        #[allow(deprecated)]
         let config = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(
