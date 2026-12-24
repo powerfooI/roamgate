@@ -868,6 +868,19 @@ pub fn describe_effort_part(part: &ReviewEffortPart) -> String {
     format!("{name} in the {tab} tab")
 }
 
+/// A commit of a review (shared/review.ts ReviewCommit).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewCommit {
+    pub sha: String,
+    pub parent: Option<String>,
+    pub author: String,
+    pub date: String,
+    pub subject: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub history: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1008,17 +1021,4 @@ mod tests {
             serde_json::json!({"kind": "space", "x": 1})
         );
     }
-}
-
-/// A commit of a review (shared/review.ts ReviewCommit).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ReviewCommit {
-    pub sha: String,
-    pub parent: Option<String>,
-    pub author: String,
-    pub date: String,
-    pub subject: String,
-    pub body: String,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub history: bool,
 }
