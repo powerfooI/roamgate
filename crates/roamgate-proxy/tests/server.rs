@@ -23,13 +23,15 @@ use std::sync::{Arc, Mutex};
 use tower::util::ServiceExt;
 
 /// The proxy reads its file config (`~/.config/claude-code-proxy`) on
-/// requests; tests run against an empty one, never the developer's.
+/// requests; tests run against none, never the developer's: a folder of
+/// Cargo's own for tests, which they never write, so each test process
+/// leaves nothing behind.
 fn isolate_config() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+        let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("proxy-server-no-config");
         // SAFETY: set once, before this test binary's requests read it.
-        unsafe { std::env::set_var("CCP_CONFIG_DIR", dir.path()) };
+        unsafe { std::env::set_var("CCP_CONFIG_DIR", dir) };
     });
 }
 

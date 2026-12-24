@@ -2293,6 +2293,10 @@ mod proxy_tests {
         assert_origin(&origin, Version::HTTP_11, 2);
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Windows has one variable for HTTPS_PROXY and https_proxy: no case precedence to see"
+    )]
     #[tokio::test]
     async fn antigravity_transport_proxy_uppercase_https_overrides_lowercase() {
         let origin = TlsServer::start(Version::HTTP_2, 200, None, success()).await;
@@ -2375,6 +2379,10 @@ mod proxy_tests {
         assert_origin(&origin, Version::HTTP_11, 2);
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Windows has one variable for HTTPS_PROXY and https_proxy: no case precedence to see"
+    )]
     #[tokio::test]
     async fn antigravity_transport_proxy_uppercase_no_proxy_even_empty_precedes_lowercase() {
         // Cached Matcher::get_first_env returns the first present variable,
@@ -2414,6 +2422,10 @@ mod proxy_tests {
         }
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Windows has one variable for HTTPS_PROXY and https_proxy: no case precedence to see"
+    )]
     #[tokio::test]
     async fn antigravity_transport_proxy_uppercase_all_precedence_and_cgi_bypass() {
         for cgi in [false, true] {

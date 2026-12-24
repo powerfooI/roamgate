@@ -4305,9 +4305,10 @@ mod tests {
             }
         });
 
+        // A start timeout of many pings, even on Windows' 15.6 ms timers.
         let error = match collect_ws_events_with_keepalive_interval(
             &mut client,
-            50,
+            200,
             None,
             None,
             None,
