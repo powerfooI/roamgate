@@ -55,6 +55,8 @@ pub const BATCH_BLOCK_SH: &str = include_str!("../../../contract/assets/sh/batch
 pub const BATCH_SH: &str = include_str!("../../../contract/assets/sh/batch.sh");
 /// contract/assets/sh/branch-commits.sh
 pub const BRANCH_COMMITS_SH: &str = include_str!("../../../contract/assets/sh/branch-commits.sh");
+/// contract/assets/sh/branch-distance.sh
+pub const BRANCH_DISTANCE_SH: &str = include_str!("../../../contract/assets/sh/branch-distance.sh");
 /// contract/assets/sh/branch-stack.sh
 pub const BRANCH_STACK_SH: &str = include_str!("../../../contract/assets/sh/branch-stack.sh");
 /// contract/assets/sh/capped-diff.sh
@@ -156,6 +158,7 @@ pub const ASSET_TEXTS: &[(&str, &str)] = &[
     ("sh/batch-block.sh", BATCH_BLOCK_SH),
     ("sh/batch.sh", BATCH_SH),
     ("sh/branch-commits.sh", BRANCH_COMMITS_SH),
+    ("sh/branch-distance.sh", BRANCH_DISTANCE_SH),
     ("sh/branch-stack.sh", BRANCH_STACK_SH),
     ("sh/capped-diff.sh", CAPPED_DIFF_SH),
     ("sh/claude-successor.sh", CLAUDE_SUCCESSOR_SH),

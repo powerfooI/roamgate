@@ -352,12 +352,13 @@ impl WorkDeps for ReverseDeps {
         root: &'a str,
         branch: &'a str,
         base: Option<&'a str>,
+        list: bool,
         connection_id: Option<&'a str>,
     ) -> BoxFuture<'a, Option<Value>> {
         Box::pin(async move {
             self.call(
                 "work.branch_stack",
-                json!({"root": root, "branch": branch, "base": base, "connection_id": connection_id}),
+                json!({"root": root, "branch": branch, "base": base, "commits": list, "connection_id": connection_id}),
             )
             .await
             .ok()

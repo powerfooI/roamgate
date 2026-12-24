@@ -1,7 +1,9 @@
 import {
   Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Copy,
   CornerDownRight,
   FileDiff,
@@ -3503,9 +3505,11 @@ export function workReviewBranch(item: Pick<WorkItem, "links">) {
 }
 
 /**
- * An item's branch as it is now: the branch it sits on in its stack, its
- * own commits (read again while shown, so they follow rebases and the
- * stack's moves), and Review, which opens them in Changes.
+ * An item's branch as it is now: the branch it sits on in its stack, how
+ * many own commits it has (read again while shown, so they follow
+ * rebases and the stack's moves), and Review, which opens them in
+ * Changes. The commits are listed only once the count is tapped, for
+ * this item while it is shown (never remembered).
  */
 function WorkBranchCommits({
   item,
@@ -3518,9 +3522,10 @@ function WorkBranchCommits({
   version: string;
   onReview: () => void;
 }) {
-  const read = useWorkBranch(item, link, version);
+  const [open, setOpen] = useState(false);
+  const read = useWorkBranch(item, link, version, open);
   const stack = read.state === "ready" ? read.stack : null;
-  const count = stack ? stack.commits.length : 0;
+  const count = stack ? stack.count : 0;
   const summary =
     read.state === "loading"
       ? "Reading the branch..."
@@ -3528,7 +3533,7 @@ function WorkBranchCommits({
         ? `Cannot read the branch: ${read.message}`
         : !stack
           ? "Not in the item's checkouts"
-          : `${stack.more ? `over ${count}` : count} commit${count === 1 ? "" : "s"} on ${stack.base}`;
+          : `${count} commit${count === 1 ? "" : "s"} on ${stack.base}`;
   const baseWhy = !stack
     ? undefined
     : stack.baseFrom === "link"
@@ -3546,7 +3551,24 @@ function WorkBranchCommits({
         <GitBranch size={13} aria-hidden="true" />
         <span className="work-branch-text">
           <strong>{link.name}</strong>
-          <small title={baseWhy}>{summary}</small>
+          {stack && count ? (
+            <button
+              type="button"
+              className="work-branch-toggle"
+              aria-expanded={open}
+              title={`${open ? "Hide" : "Show"} its commits. ${baseWhy}`}
+              onClick={() => setOpen((shown) => !shown)}
+            >
+              {open ? (
+                <ChevronDown size={12} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={12} aria-hidden="true" />
+              )}
+              <span>{summary}</span>
+            </button>
+          ) : (
+            <small title={baseWhy}>{summary}</small>
+          )}
         </span>
         <button
           type="button"
@@ -3557,15 +3579,26 @@ function WorkBranchCommits({
           <FileDiff size={13} aria-hidden="true" /> Review
         </button>
       </div>
-      {stack && count ? (
-        <ol className="work-branch-commits">
-          {stack.commits.map((commit) => (
-            <li key={commit.sha}>
-              <code title={commit.sha}>{commit.sha.slice(0, 10)}</code>
-              <span>{commit.subject}</span>
-            </li>
-          ))}
-        </ol>
+      {open && stack && count ? (
+        stack.commits ? (
+          <ol className="work-branch-commits">
+            {stack.commits.map((commit) => (
+              <li key={commit.sha}>
+                <code title={commit.sha}>{commit.sha.slice(0, 10)}</code>
+                <span>{commit.subject}</span>
+              </li>
+            ))}
+            {stack.more ? (
+              <li className="is-more">
+                <span>
+                  and {count - stack.commits.length} more, all in Review
+                </span>
+              </li>
+            ) : null}
+          </ol>
+        ) : (
+          <small className="work-branch-loading">Reading the commits...</small>
+        )
       ) : null}
     </section>
   );
@@ -4038,7 +4071,7 @@ function WorkDetail({
         <WorkAsk item={item} className="is-detail" />
         {branchLinks.map((link) => (
           <WorkBranchCommits
-            key={`${link.root ?? ""}:${link.name}`}
+            key={`${item.id}:${link.root ?? ""}:${link.name}`}
             item={item.id}
             link={link}
             version={item.updatedAt}

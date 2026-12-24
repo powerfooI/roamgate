@@ -54,6 +54,9 @@ import BATCH_SH from "../../../contract/assets/sh/batch.sh" with {
 import BRANCH_COMMITS_SH from "../../../contract/assets/sh/branch-commits.sh" with {
   type: "text",
 };
+import BRANCH_DISTANCE_SH from "../../../contract/assets/sh/branch-distance.sh" with {
+  type: "text",
+};
 import BRANCH_STACK_SH from "../../../contract/assets/sh/branch-stack.sh" with {
   type: "text",
 };
@@ -249,6 +252,7 @@ export const ASSET_TEXTS: Record<string, string> = {
   "sh/batch-block.sh": BATCH_BLOCK_SH,
   "sh/batch.sh": BATCH_SH,
   "sh/branch-commits.sh": BRANCH_COMMITS_SH,
+  "sh/branch-distance.sh": BRANCH_DISTANCE_SH,
   "sh/branch-stack.sh": BRANCH_STACK_SH,
   "sh/capped-diff.sh": CAPPED_DIFF_SH,
   "sh/claude-successor.sh": CLAUDE_SUCCESSOR_SH,

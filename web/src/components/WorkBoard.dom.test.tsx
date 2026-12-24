@@ -191,6 +191,26 @@ if (
           },
         };
       }
+      if (method === "branch") {
+        const listed = params.commits === true;
+        return {
+          stack: {
+            branch: "agent-work",
+            headSha: "a".repeat(40),
+            base: "main",
+            baseFrom: "default",
+            count: 2,
+            ...(listed
+              ? {
+                  commits: [
+                    { sha: "a".repeat(40), subject: "Land the twist" },
+                    { sha: "b".repeat(40), subject: "Measure the rise" },
+                  ],
+                }
+              : {}),
+          },
+        };
+      }
       if (method === "owner_target") {
         const owned = board.items.find((each) => each.id === params.item) as
           | { owner?: { task?: string } }
@@ -2254,6 +2274,57 @@ if (
       inboxMore = {};
       board.items = board.items.filter(
         (each) => each.id !== "1800000000000000",
+      );
+      await view.unmount();
+    }
+  });
+
+  test("a branch link's commits are counted, listed only once the count is tapped, for that item", async () => {
+    board.items = [
+      ...board.items,
+      item("1810000000000000", "gst2", "doing", [], {
+        links: [{ kind: "branch", name: "agent-work" }],
+      }),
+    ];
+    const view = await mount();
+    try {
+      await view.click(
+        view.panel.querySelector("[data-work-item='1810000000000000']"),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      const section = () =>
+        view.panel.querySelector<HTMLElement>(
+          ".work-detail [data-work-branch='agent-work']",
+        )!;
+      const toggle = () =>
+        section().querySelector<HTMLButtonElement>(".work-branch-toggle")!;
+      expect(toggle().textContent).toBe("2 commits on main");
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(section().querySelector(".work-branch-commits")).toBeNull();
+      const reads = () =>
+        calls.filter(
+          ([method, params]) =>
+            method === "branch" && params.item === "1810000000000000",
+        );
+      expect(reads().map(([, params]) => params.commits)).toEqual([false]);
+      await view.click(toggle());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(reads()[reads().length - 1]?.[1].commits).toBe(true);
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(
+        [...section().querySelectorAll(".work-branch-commits li span")].map(
+          (each) => each.textContent,
+        ),
+      ).toEqual(["Land the twist", "Measure the rise"]);
+      await view.click(toggle());
+      expect(section().querySelector(".work-branch-commits")).toBeNull();
+    } finally {
+      board.items = board.items.filter(
+        (each) => each.id !== "1810000000000000",
       );
       await view.unmount();
     }

@@ -12,6 +12,10 @@
       },
       "link": {
         "type": "object"
+      },
+      "commits": {
+        "type": "boolean",
+        "description": "false: count the branch's own commits without listing them (default true)"
       }
     }
   },
@@ -33,14 +37,14 @@
         "additionalProperties": false
       },
       "stack": {
-        "description": "The branch as it is now, null when its checkout cannot say: the branch it sits on in its stack and its own commits, newest first",
+        "description": "The branch as it is now, null when its checkout cannot say: the branch it sits on in its stack and its own commits (counted, and listed unless commits is false), newest first",
         "oneOf": [
           {
             "type": "null"
           },
           {
             "type": "object",
-            "required": ["branch", "headSha", "base", "baseFrom", "commits"],
+            "required": ["branch", "headSha", "base", "baseFrom", "count"],
             "properties": {
               "branch": {
                 "type": "string"
@@ -53,6 +57,11 @@
               },
               "baseFrom": {
                 "enum": ["link", "stack", "default"]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Its own commits, merges left out"
               },
               "commits": {
                 "type": "array",
@@ -68,7 +77,8 @@
                     }
                   },
                   "additionalProperties": false
-                }
+                },
+                "description": "Its own commits, merges left out, newest first; only when asked"
               },
               "more": {
                 "type": "boolean"

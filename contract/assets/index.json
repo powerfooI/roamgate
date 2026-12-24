@@ -143,6 +143,18 @@
       "base",
       "count",
       "git",
+      "head",
+      "list"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/stack.rs"
+    ]
+  },
+  "sh/branch-distance.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "bases",
+      "git",
       "head"
     ],
     "used_by": [

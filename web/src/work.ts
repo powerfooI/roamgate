@@ -461,14 +461,16 @@ export type WorkBranchLink = Extract<WorkLink, { kind: "branch" }>;
 /**
  * A branch as it is now (`bridge.work.branch`): the branch it sits on in
  * its stack (`baseFrom`: the link named it, the nearest branch below it,
- * or the default branch) and its own commits, newest first.
+ * or the default branch), how many own commits it has (merges left out),
+ * and those commits, newest first, when they were asked for.
  */
 export type WorkBranchStack = {
   branch: string;
   headSha: string;
   base: string;
   baseFrom: "link" | "stack" | "default";
-  commits: { sha: string; subject: string }[];
+  count: number;
+  commits?: { sha: string; subject: string }[];
   more?: boolean;
 };
 
@@ -485,11 +487,14 @@ export const WORK_BRANCH_REFRESH_MS = 15_000;
  * WORK_BRANCH_REFRESH_MS while the page is visible, when it comes back
  * into view, and when `version` changes): its commits follow the branch
  * through rebases and its stack's moves, never shas frozen in a text.
+ * Its commits are counted only, and listed too while `listed` (read at
+ * once when it turns on, the last read shown meanwhile).
  */
 export function useWorkBranch(
   item: string,
   link: WorkBranchLink | null,
   version: string,
+  listed = false,
 ): WorkBranchRead {
   const [read, setRead] = useState<{ key: string; read: WorkBranchRead }>({
     key: "",
@@ -511,6 +516,7 @@ export function useWorkBranch(
       workCall<{ stack: WorkBranchStack | null }>("branch", {
         item,
         link: asked,
+        commits: listed,
       }).then(
         (reply) => {
           running = false;
@@ -547,6 +553,6 @@ export function useWorkBranch(
       clearInterval(timer);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [key, item, version]);
+  }, [key, item, version, listed]);
   return read.key === key ? read.read : { state: "loading" };
 }

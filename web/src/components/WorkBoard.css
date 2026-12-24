@@ -1077,6 +1077,40 @@ button.work-link-open:focus-visible {
   color: var(--muted);
 }
 
+/* The commit count, which shows or hides the commits. */
+.work-branch-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 2px;
+  max-width: 100%;
+  min-height: 24px;
+  margin: 0 0 0 -2px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8125em;
+  cursor: pointer;
+}
+
+.work-branch-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-branch-toggle:hover,
+.work-branch-toggle[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.work-branch-loading,
+.work-branch-commits > li.is-more {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .work-branch-review {
   display: inline-flex;
   flex: none;

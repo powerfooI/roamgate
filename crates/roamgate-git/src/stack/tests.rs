@@ -36,13 +36,18 @@ fn stack() -> tempfile::TempDir {
 }
 
 async fn read(root: &Path, branch: &str, asked: Option<&str>) -> Option<BranchStack> {
-    read_branch_stack(&local(), root.to_str().unwrap(), branch, asked, None)
+    read_branch_stack(&local(), root.to_str().unwrap(), branch, asked, true, None)
         .await
         .unwrap()
 }
 
 fn subjects(stack: &BranchStack) -> Vec<&str> {
-    stack.commits.iter().map(|c| c.subject.as_str()).collect()
+    stack
+        .commits
+        .iter()
+        .flatten()
+        .map(|c| c.subject.as_str())
+        .collect()
 }
 
 #[tokio::test]
@@ -120,7 +125,7 @@ async fn the_base_follows_the_stack_as_its_branches_are_rebased_land_and_go() {
     let three = read(root, "three", None).await.unwrap();
     assert_eq!(three.base, "two");
     assert_eq!(subjects(&three), ["Write three"]);
-    assert_ne!(three.commits[0].sha, before);
+    assert_ne!(three.commits.as_ref().unwrap()[0].sha, before);
     // The bottom branch lands on main and is deleted: the middle one is on
     // main now.
     git(root, &["switch", "-q", "main"]);
@@ -168,12 +173,70 @@ fn a_branch_is_compared_with_the_default_branch_when_nothing_is_below_it_in_reac
         },
         head_sha: Some("b".repeat(40)),
         history: format!("{}\n{}\n", "b".repeat(40), "c".repeat(40)),
+        reached: BTreeMap::new(),
     };
     assert_eq!(
         choose_stack_base(&read, "feature", None),
         Some(("main".into(), BaseFrom::Default))
     );
     assert_eq!(choose_stack_base(&read, "main", None), None);
+}
+
+#[tokio::test]
+async fn a_branch_that_merges_main_back_in_sits_on_main_not_on_an_old_branch_below_its_fork() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    commit(root, "base", "base");
+    // An old branch at a commit of main's, and main moving on.
+    git(root, &["branch", "old"]);
+    commit(root, "m1", "m1");
+    git(root, &["switch", "-q", "-c", "agent"]);
+    commit(root, "a1", "a1");
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["switch", "-q", "-c", "feature"]);
+    commit(root, "f1", "f1");
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["merge", "-q", "--no-ff", "--no-edit", "feature"]);
+    commit(root, "m2", "m2");
+    // Moved on, not merged back: main's fork point is nearer than old.
+    let agent = read(root, "agent", None).await.unwrap();
+    assert_eq!(
+        (agent.base.as_str(), agent.base_from, agent.count),
+        ("main", BaseFrom::Default, 1)
+    );
+    // Main merged back in, twice: still main, its merges neither counted
+    // nor listed, nor main's commits.
+    git(root, &["switch", "-q", "agent"]);
+    git(root, &["merge", "-q", "--no-edit", "main"]);
+    commit(root, "a2", "a2");
+    git(root, &["switch", "-q", "main"]);
+    commit(root, "m3", "m3");
+    git(root, &["switch", "-q", "agent"]);
+    git(root, &["merge", "-q", "--no-edit", "main"]);
+    git(root, &["switch", "-q", "main"]);
+    let agent = read(root, "agent", None).await.unwrap();
+    assert_eq!((agent.base.as_str(), agent.count), ("main", 2));
+    assert_eq!(subjects(&agent), ["Write a2", "Write a1"]);
+    // A branch stacked on it that merges main in sits on it, not on main.
+    git(root, &["switch", "-q", "-c", "top", "agent"]);
+    commit(root, "t1", "t1");
+    git(root, &["switch", "-q", "main"]);
+    commit(root, "m4", "m4");
+    git(root, &["switch", "-q", "top"]);
+    git(root, &["merge", "-q", "--no-edit", "main"]);
+    git(root, &["switch", "-q", "main"]);
+    let top = read(root, "top", None).await.unwrap();
+    assert_eq!(
+        (top.base.as_str(), top.base_from),
+        ("agent", BaseFrom::Stack)
+    );
+    // Counted only: no list read.
+    let counted = read_branch_stack(&local(), root.to_str().unwrap(), "agent", None, false, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((counted.count, counted.commits), (2, None));
 }
 
 #[test]

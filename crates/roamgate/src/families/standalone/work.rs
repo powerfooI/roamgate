@@ -73,6 +73,7 @@ pub(super) const TARGETS: &[(&str, Target)] = &[
                     root,
                     branch,
                     text(&args, "base"),
+                    args.get("commits").and_then(Value::as_bool).unwrap_or(true),
                     Some(Duration::from_secs(30)),
                 )
                 .await

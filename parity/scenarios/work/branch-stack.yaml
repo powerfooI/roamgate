@@ -8,6 +8,10 @@ description: >
   is a branch. The bottom two land on main and are deleted: the branch
   then sits on main, the review opened again is the same one, moved,
   and a review that follows its stack moves by itself when it is read.
+  Counted only, its commits are not listed. Main moving on and merged
+  back into the branch, the branch still sits on main, not on an old
+  branch at a commit of main's below it, and the merge is neither
+  counted nor listed.
 server:
   herdr:
     workspaces: [{ workspace_id: w1, label: repo }]
@@ -50,9 +54,19 @@ steps:
             headSha: "${three}",
             base: task/two,
             baseFrom: stack,
+            count: 1,
             commits: [{ sha: "${three}", subject: Add three }],
           },
       }
+  # Counted only: the item's detail lists them once they are asked for.
+  - call: bridge.work.branch
+    params:
+      {
+        item: "${item}",
+        commits: false,
+        link: { kind: branch, name: task/three },
+      }
+    reply: { stack: { base: task/two, count: 1, commits: "{{absent}}" } }
   - call: review.open
     params: { workspace_id: w1, path: "${ROOT}/repo", head: task/three }
     reply:
@@ -151,5 +165,25 @@ steps:
           {
             id: "${session}",
             target: { kind: range, base: main, head: task/three },
+          },
+      }
+  # An old branch at main's commit, main moving on and merged back in:
+  # the branch still sits on main, its merge neither counted nor listed.
+  - sh: |
+      set -e
+      cd repo && git branch -q old main
+      printf 'later\n' > later.txt && git add . && git commit -qm "Add later"
+      git checkout -q task/three && git merge -q --no-edit main
+      git checkout -q main
+  - call: bridge.work.branch
+    params: { item: "${item}", link: { kind: branch, name: task/three } }
+    reply:
+      {
+        stack:
+          {
+            base: main,
+            baseFrom: default,
+            count: 1,
+            commits: [{ sha: "${amended}", subject: Add three }],
           },
       }

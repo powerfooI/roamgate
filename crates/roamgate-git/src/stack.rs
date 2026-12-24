@@ -8,11 +8,18 @@
 //! nearest branch below the branch's tip, the scope picker's stack
 //! neighbours ([`crate::compare::branches_below`]), the default branch's
 //! remote-tracking ref counting too; else the default branch (the
-//! review's merge base then).
+//! review's merge base then). Distances are along the branch's
+//! first-parent history; the default branch, which a branch often merges
+//! back in (its tip then off that history), is as far as the first commit
+//! of that history it reaches. Merge commits are no branch's own: they
+//! are neither counted nor listed.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use roamgate_base::assets::{BRANCH_COMMITS_SH, BRANCH_STACK_SH, fill_template};
+use roamgate_base::assets::{
+    BRANCH_COMMITS_SH, BRANCH_DISTANCE_SH, BRANCH_STACK_SH, fill_template,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::compare::{branches_below, history_distances};
@@ -57,19 +64,26 @@ pub struct BranchStack {
     /// As a review writes a base: `task/props-macro`, `origin/main`.
     pub base: String,
     pub base_from: BaseFrom,
-    pub commits: Vec<StackCommit>,
-    /// More commits than [`STACK_COMMITS_LISTED`].
+    /// How many own commits it has (merges left out).
+    pub count: usize,
+    /// Its own commits, when they were asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits: Option<Vec<StackCommit>>,
+    /// More commits than [`STACK_COMMITS_LISTED`] (listed or not).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
 }
 
 /// What the stack script read: the refs, the branch's commit and its
-/// first-parent history.
+/// first-parent history; and, for the default branch's refs whose tips
+/// are not in that history (merged back in, or moved on), how far down
+/// it the first commit they reach is (full ref name to distance).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StackRead {
     pub listed: Listed,
     pub head_sha: Option<String>,
     pub history: String,
+    pub reached: BTreeMap<String, usize>,
 }
 
 /// A branch name a script may be given: a ref, never an option.
@@ -95,7 +109,8 @@ pub fn stack_script(root: &str, branch: &str) -> String {
     .expect("branch-stack.sh")
 }
 
-pub fn commits_script(root: &str, base: &str, branch: &str) -> String {
+/// The branch's own commits counted, and listed when `list`.
+pub fn commits_script(root: &str, base: &str, branch: &str, list: bool) -> String {
     let git = format!("git -C {}", shell_quote(root));
     fill_template(
         BRANCH_COMMITS_SH,
@@ -103,10 +118,48 @@ pub fn commits_script(root: &str, base: &str, branch: &str) -> String {
             ("git", git.into()),
             ("base", shell_quote(base).into()),
             ("head", shell_quote(branch).into()),
+            ("list", list.into()),
             ("count", ((STACK_COMMITS_LISTED + 1) as i64).into()),
         ],
     )
     .expect("branch-commits.sh")
+}
+
+/// How far down `head`'s first-parent history the first commit each of
+/// `bases` (full ref names) reaches is, one line each.
+pub fn distance_script(root: &str, bases: &[&str], head: &str) -> String {
+    let git = format!("git -C {}", shell_quote(root));
+    let bases: Vec<String> = bases.iter().map(|base| shell_quote(base)).collect();
+    fill_template(
+        BRANCH_DISTANCE_SH,
+        &[
+            ("git", git.into()),
+            ("bases", bases.join(" ").into()),
+            ("head", head.to_owned().into()),
+        ],
+    )
+    .expect("branch-distance.sh")
+}
+
+/// The default branch's refs (full names) whose tips are not in the
+/// branch's first-parent history: their distance needs
+/// [`distance_script`].
+pub fn defaults_off_history(read: &StackRead, branch: &str) -> Vec<String> {
+    let refs = &read.listed.refs;
+    let own = full_name(refs, branch).map(|r| r.name.clone());
+    let candidates = default_base_candidates(refs, &read.listed.configured_default);
+    let distance = history_distances(&read.history);
+    [candidates.local, candidates.remote]
+        .into_iter()
+        .flatten()
+        .filter(|name| Some(name) != own.as_ref())
+        .filter(|name| {
+            refs.iter()
+                .find(|r| &r.name == name)
+                .and_then(|r| r.sha.as_deref())
+                .is_some_and(|sha| !distance.contains_key(sha))
+        })
+        .collect()
 }
 
 pub fn parse_stack_output(stdout: &str) -> StackRead {
@@ -125,11 +178,26 @@ pub fn parse_stack_output(stdout: &str) -> StackRead {
         listed: parse_refs_output(refs),
         head_sha,
         history: history.to_owned(),
+        reached: BTreeMap::new(),
     }
 }
 
-pub fn parse_commits_output(stdout: &str) -> (Vec<StackCommit>, bool) {
-    let mut commits: Vec<StackCommit> = stdout
+/// The count, the commits when listed, and whether there are more than
+/// [`STACK_COMMITS_LISTED`].
+pub fn parse_commits_output(stdout: &str) -> (usize, Option<Vec<StackCommit>>, bool) {
+    let (counted, listed) = match stdout.split_once("\n--stack-commits--\n") {
+        Some((counted, listed)) => (counted, Some(listed)),
+        None => (stdout, None),
+    };
+    let count = counted
+        .split('\n')
+        .map(str::trim)
+        .find_map(|line| line.parse::<usize>().ok())
+        .unwrap_or(0);
+    let Some(listed) = listed else {
+        return (count, None, count > STACK_COMMITS_LISTED);
+    };
+    let mut commits: Vec<StackCommit> = listed
         .split('\n')
         .filter_map(|line| {
             let (sha, subject) = line.split_once('\t').unwrap_or((line, ""));
@@ -140,9 +208,9 @@ pub fn parse_commits_output(stdout: &str) -> (Vec<StackCommit>, bool) {
             })
         })
         .collect();
-    let more = commits.len() > STACK_COMMITS_LISTED;
+    let more = commits.len() > STACK_COMMITS_LISTED || count > STACK_COMMITS_LISTED;
     commits.truncate(STACK_COMMITS_LISTED);
-    (commits, more)
+    (count.max(commits.len()), Some(commits), more)
 }
 
 /// The full name of a branch as the refs list it: `refs/heads/NAME`, a
@@ -166,8 +234,10 @@ fn full_name<'a>(refs: &'a [Ref], name: &str) -> Option<&'a Ref> {
 /// itself); else the nearest local branch below its tip (one at its very
 /// tip is the same branch under another name, passed over), the default
 /// branch's local and remote-tracking refs counting too (the default
-/// branch first, then local before remote, on a tie); else the default
-/// branch. None: there is no default branch either.
+/// branch first, then local before remote, on a tie), at the distance of
+/// the first commit they reach when their tip is not in the history
+/// ([`StackRead::reached`]); else the default branch. None: there is no
+/// default branch either.
 pub fn choose_stack_base(
     read: &StackRead,
     branch: &str,
@@ -193,11 +263,24 @@ pub fn choose_stack_base(
         .into_iter()
         .filter(|(r, _)| !is_metadata_ref(&r.name))
         .collect();
-    if let Some(remote) = &candidates.remote
-        && let Some(found) = refs.iter().find(|r| &r.name == remote)
-        && let Some(at) = found.sha.as_deref().and_then(|sha| distance.get(sha))
+    for name in [&candidates.local, &candidates.remote]
+        .into_iter()
+        .flatten()
     {
-        below.push((found, *at));
+        if Some(name) == own.as_ref() || below.iter().any(|(r, _)| &r.name == name) {
+            continue;
+        }
+        let Some(found) = refs.iter().find(|r| &r.name == name) else {
+            continue;
+        };
+        let at = found
+            .sha
+            .as_deref()
+            .and_then(|sha| distance.get(sha).copied())
+            .or_else(|| read.reached.get(name).copied());
+        if let Some(at) = at {
+            below.push((found, at));
+        }
     }
     let rank = |r: &Ref| -> u8 {
         if candidates.local.as_deref() == Some(r.name.as_str()) {
@@ -254,21 +337,39 @@ pub async fn read_stack_base(
         return Err(GitError::message("not a branch name"));
     }
     let timeout = timeout.unwrap_or(Duration::from_millis(10_000));
-    let read =
+    let mut read =
         parse_stack_output(&run(cx, &stack_script(root, branch), "git.stack", timeout).await?);
     let Some(head_sha) = read.head_sha.clone() else {
         return Ok(None);
     };
+    let off = defaults_off_history(&read, branch);
+    if !off.is_empty() {
+        let names: Vec<&str> = off.iter().map(String::as_str).collect();
+        let counted = run(
+            cx,
+            &distance_script(root, &names, &head_sha),
+            "git.stack",
+            timeout,
+        )
+        .await?;
+        for (name, line) in off.iter().zip(counted.split('\n').map(str::trim)) {
+            if let Ok(at) = line.parse::<usize>() {
+                read.reached.insert(name.clone(), at);
+            }
+        }
+    }
     Ok(choose_stack_base(&read, branch, asked).map(|(base, from)| (base, from, head_sha)))
 }
 
-/// `branch`, its base and its own commits; None when it is not a branch
-/// here or has nothing to be compared with.
+/// `branch`, its base and its own commits (counted, and listed when
+/// `list`); None when it is not a branch here or has nothing to be
+/// compared with.
 pub async fn read_branch_stack(
     cx: &GitContext,
     root: &str,
     branch: &str,
     asked: Option<&str>,
+    list: bool,
     timeout: Option<Duration>,
 ) -> Result<Option<BranchStack>> {
     let Some((base, base_from, head_sha)) =
@@ -279,17 +380,18 @@ pub async fn read_branch_stack(
     let timeout = timeout.unwrap_or(Duration::from_millis(10_000));
     let listed = run(
         cx,
-        &commits_script(root, &base, &head_sha),
+        &commits_script(root, &base, &head_sha, list),
         "git.stack",
         timeout,
     )
     .await?;
-    let (commits, more) = parse_commits_output(&listed);
+    let (count, commits, more) = parse_commits_output(&listed);
     Ok(Some(BranchStack {
         branch: branch.trim().to_owned(),
         head_sha,
         base,
         base_from,
+        count,
         commits,
         more,
     }))

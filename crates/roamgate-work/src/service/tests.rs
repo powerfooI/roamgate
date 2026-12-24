@@ -19,7 +19,7 @@ use roamgate_base::paths::{DataContext, Platform};
 
 type GitFn = dyn Fn(&str, &[String], Option<&str>) -> GitRead + Send + Sync;
 type ReadFn = dyn Fn(&str, &str, Option<&str>) -> Option<String> + Send + Sync;
-type BranchFn = dyn Fn(&str, &str, Option<&str>, Option<&str>) -> Option<Value> + Send + Sync;
+type BranchFn = dyn Fn(&str, &str, Option<&str>, bool, Option<&str>) -> Option<Value> + Send + Sync;
 
 /// An in-memory review store with what the board asks of it.
 #[derive(Default)]
@@ -393,12 +393,13 @@ impl WorkDeps for Fake {
         root: &'a str,
         branch: &'a str,
         base: Option<&'a str>,
+        list: bool,
         connection_id: Option<&'a str>,
     ) -> BoxFuture<'a, Option<Value>> {
         let read = self
             .branch_stack
             .as_ref()
-            .and_then(|read| read(root, branch, base, connection_id));
+            .and_then(|read| read(root, branch, base, list, connection_id));
         ready(read)
     }
     fn has_read_file(&self) -> bool {
@@ -1020,13 +1021,20 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
     let calls: Arc<Mutex<Vec<String>>> = Arc::default();
     let seen = calls.clone();
     let kit = setup_with(move |fake| {
-        fake.branch_stack = Some(Box::new(|root, branch, base, connection| {
-            Some(json!({
+        fake.branch_stack = Some(Box::new(|root, branch, base, list, connection| {
+            let commits = [
+                json!({"sha": "f".repeat(40), "subject": format!("{root} on {}", connection.unwrap_or("-"))}),
+            ];
+            let mut stack = json!({
                 "branch": branch, "headSha": "f".repeat(40),
                 "base": base.unwrap_or("task/below"),
                 "baseFrom": if base.is_some() { "link" } else { "stack" },
-                "commits": [{"sha": "f".repeat(40), "subject": format!("{root} on {}", connection.unwrap_or("-"))}],
-            }))
+                "count": 1,
+            });
+            if list {
+                stack["commits"] = json!(commits);
+            }
+            Some(stack)
         }));
         fake.git = Some(Box::new(move |root, args, _| {
             seen.lock().unwrap().push(args.join(" "));
@@ -1198,6 +1206,14 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
         read["stack"]["commits"][0]["subject"],
         "/g/2.0/gstreamer on desktop"
     );
+    // Counted only, its commits not read until they are shown.
+    let params = p(json!({"item": item.id, "commits": false,
+        "link": {"kind": "branch", "name": "feature"}}));
+    let read = handle_work_rpc(service, "bridge.work.branch", &params)
+        .await
+        .unwrap();
+    assert_eq!(read["stack"]["count"], 1);
+    assert_eq!(read["stack"].get("commits"), None);
     let read = branch(json!({"kind": "branch", "name": "feature", "base": "main"}))
         .await
         .unwrap();
