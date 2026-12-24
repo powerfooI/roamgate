@@ -88,7 +88,7 @@ const SOURCE_LABEL: Record<ConversationRequest["sources"][number], string> = {
   mentioned: "mentioned",
 };
 
-/** One request in a list: repo · !N · state · pipeline, and its actions. */
+/** One request in a list: repo | !N | state | pipeline, and its actions. */
 function ForgeRow({
   forgeRef,
   root,

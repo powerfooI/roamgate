@@ -67,7 +67,7 @@ describe("what a parent row sums up", () => {
       subagents: 5,
     });
     expect(summaryLabel(summary)).toBe(
-      "2 working · 3 waiting on you (1 asking) · 5 subagents running",
+      "2 working | 3 waiting on you (1 asking) | 5 subagents running",
     );
   });
 
@@ -118,7 +118,7 @@ describe("what a parent row sums up", () => {
       subagents: 0,
     });
     expect(summaryLabel(summary)).toBe(
-      "1 working · 1 idle, running in the background · 1 waiting on you",
+      "1 working | 1 idle, running in the background | 1 waiting on you",
     );
     expect(
       agentSummary({ agent_status: "idle" }, 0).background +
@@ -164,7 +164,7 @@ describe("which subagents stay in the tree", () => {
     expect(running).toBe(3);
     // Commands and monitors are not counted: they stay in the Tasks sheet.
     expect(done).toBe(6);
-    expect(treeTaskLineLabel(rows)).toBe("5 subagents · 3 running · 1 failed");
+    expect(treeTaskLineLabel(rows)).toBe("5 subagents | 3 running | 1 failed");
   });
 
   test("when all of an agent's subagents are finished, nothing stays", () => {

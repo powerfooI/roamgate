@@ -48,20 +48,20 @@ steps:
     expect:
       {
         status: 200,
-        json: { name: "Roamgate · Home", short_name: "Roamgate · Home" },
+        json: { name: "Roamgate - Home", short_name: "Roamgate - Home" },
       }
   - http: GET /
     headers: { accept: text/html }
     expect:
       status: 200
       text_contains:
-        - "<title>Roamgate · Home</title>"
-        - 'name="application-name" content="Roamgate · Home"'
-        - 'name="apple-mobile-web-app-title" content="Roamgate · Home"'
+        - "<title>Roamgate - Home</title>"
+        - 'name="application-name" content="Roamgate - Home"'
+        - 'name="apple-mobile-web-app-title" content="Roamgate - Home"'
   - restart: {}
   - login: {}
   - http: GET /manifest.json
-    expect: { status: 200, json: { name: "Roamgate · Home" } }
+    expect: { status: 200, json: { name: "Roamgate - Home" } }
   - http: PUT /api/instance-settings
     headers: { x-roamgate-settings: "1" }
     body: { title_suffix: "" }

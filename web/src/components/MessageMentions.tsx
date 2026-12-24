@@ -378,7 +378,7 @@ export function useMentionPicker({
             <span>
               <strong>{target.label}</strong>
               <small>
-                {target.connection_label} &middot; {target.workspace_label}
+                {target.connection_label} / {target.workspace_label}
                 {target.kind === "agent"
                   ? ` / ${target.pane_id.slice(0, 8)}`
                   : ""}

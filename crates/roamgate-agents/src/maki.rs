@@ -319,7 +319,7 @@ pub fn parse_maki_session_tasks(records: &[Obj]) -> Vec<Value> {
                         .into_iter()
                         .filter(|word| !js::trim(word).is_empty())
                         .collect::<Vec<_>>()
-                        .join(" · ");
+                        .join(" | ");
                     let call = TaskCall {
                         id,
                         title,

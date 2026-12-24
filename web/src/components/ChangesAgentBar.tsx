@@ -40,7 +40,7 @@ export function ChangesAgentBar({
     : agent.heldCount
       ? `Send (${agent.heldCount})`
       : "Send";
-  const said = [agent.status, status].filter(Boolean).join(" · ");
+  const said = [agent.status, status].filter(Boolean).join(" | ");
   return (
     <>
       <div

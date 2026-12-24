@@ -120,7 +120,7 @@ export function ShellCommandBlock({
                 : undefined,
             }
           : null;
-  const where = [host, cwd ? shortCwd(cwd) : null].filter(Boolean).join(" · ");
+  const where = [host, cwd ? shortCwd(cwd) : null].filter(Boolean).join(" | ");
   const outcome = chip && !running ? `, ${chip.label.toLowerCase()}` : "";
   return (
     <div

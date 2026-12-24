@@ -56,5 +56,5 @@ export function workSwitchLine(
     project.name,
     `${open} open`,
     ...(forYou ? [`${forYou} for you`] : []),
-  ].join(" · ");
+  ].join(" | ");
 }

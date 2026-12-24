@@ -126,7 +126,7 @@ async fn instance_names_update_both_manifest_labels_without_changing_installatio
         let name = if suffix.is_empty() {
             "Roamgate".to_owned()
         } else {
-            format!("Roamgate \u{b7} {suffix}")
+            format!("Roamgate - {suffix}")
         };
         assert_eq!(json(&response), named(original_manifest(), &name));
         // Key order kept: the labels change in place.
@@ -164,15 +164,13 @@ async fn entry_html_escapes_the_name_in_title_and_metadata_including_spa_routes(
         );
         let html = std::str::from_utf8(response.body()).unwrap();
         // What Bun's HTMLRewriter writes for the same name.
-        assert!(
-            html.contains("<title>Roamgate \u{b7} &lt;/title&gt;&lt;script&gt;\"&amp;</title>")
-        );
+        assert!(html.contains("<title>Roamgate - &lt;/title&gt;&lt;script&gt;\"&amp;</title>"));
         assert_eq!(html.matches("<title>").count(), 1);
         assert!(html.contains(
-            r#"<meta name="application-name" content="Roamgate · </title><script>&quot;&" />"#
+            r#"<meta name="application-name" content="Roamgate - </title><script>&quot;&" />"#
         ));
         assert!(html.contains(
-            r#"<meta name="apple-mobile-web-app-title" content="Roamgate · </title><script>&quot;&" />"#
+            r#"<meta name="apple-mobile-web-app-title" content="Roamgate - </title><script>&quot;&" />"#
         ));
         assert_eq!(
             html.matches("<script").count(),
@@ -225,7 +223,7 @@ async fn a_fresh_source_build_serves_instance_metadata_without_generated_web_ass
     );
     assert_eq!(
         json(&response),
-        named(original_manifest(), "Roamgate \u{b7} Dev")
+        named(original_manifest(), "Roamgate - Dev")
     );
 }
 
@@ -305,7 +303,7 @@ async fn a_binary_serves_the_build_it_carries_after_the_public_directory() {
     };
     let response = static_files.serve(page, "Desk").await;
     assert_eq!(response.status(), 200);
-    assert!(body(&response).contains("<title>Roamgate · Desk</title>"));
+    assert!(body(&response).contains("<title>Roamgate - Desk</title>"));
     assert_eq!(
         header(&response, "cache-control").unwrap(),
         "private, no-cache, must-revalidate"

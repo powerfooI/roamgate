@@ -629,7 +629,7 @@ if (
         "gst2-caps",
       );
       expect(view.text(".assistant-panel-meta .work-status")).toBe(
-        "1 for you · 6 open · 2 for you in all",
+        "1 for you | 6 open | 2 for you in all",
       );
       expect(
         view.panel.querySelector('button[aria-label="Close Work (Esc)"]'),
@@ -1364,9 +1364,9 @@ if (
     try {
       await openProjects(first.panel);
       expect(projectRows()).toEqual([
-        "All projects: 8 open · 2 for you",
-        "* gst2: 6 open · 1 for you",
-        "roamgate: 2 open · 1 for you",
+        "All projects: 8 open | 2 for you",
+        "* gst2: 6 open | 1 for you",
+        "roamgate: 2 open | 1 for you",
       ]);
       await first.key("Escape");
       expect(projectInput()).toBeNull();
@@ -1413,7 +1413,7 @@ if (
       // All projects: each card says its project.
       await pickProject(first.panel, "all");
       expect(first.text(".work-scope-name")).toBe("All projects");
-      expect(first.text(".work-status")).toBe("2 for you · 8 open");
+      expect(first.text(".work-status")).toBe("2 for you | 8 open");
       expect(
         [
           ...first.panel.querySelectorAll<HTMLElement>(
@@ -1814,10 +1814,10 @@ if (
       // The tree: a subproject under its parent, counted in it.
       await openProjects(view.panel);
       expect(projectRows()).toEqual([
-        "All projects: 10 open · 2 for you",
-        "gstreamer: 8 open · 1 for you",
-        "* gst2: in gstreamer · 7 open · 1 for you",
-        "roamgate: 2 open · 1 for you",
+        "All projects: 10 open | 2 for you",
+        "gstreamer: 8 open | 1 for you",
+        "* gst2: in gstreamer | 7 open | 1 for you",
+        "roamgate: 2 open | 1 for you",
       ]);
       await view.key("Escape");
       const chip = () =>
@@ -3096,7 +3096,7 @@ if (
       expect(button("Add an item (a)")).not.toBeNull();
       expect(view.header.querySelector(".work-status")).toBeNull();
       expect(view.text(".board-tools .work-status")).toMatch(
-        /^\d+ for you · \d+ open/,
+        /^\d+ for you \| \d+ open/,
       );
       expect(
         view.panel.querySelector(".board-tools .work-scope-name"),

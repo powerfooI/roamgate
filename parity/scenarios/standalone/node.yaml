@@ -62,7 +62,7 @@ steps:
     expect:
       {
         status: 200,
-        json: { name: "Roamgate · Laptop", short_name: "Roamgate · Laptop" },
+        json: { name: "Roamgate - Laptop", short_name: "Roamgate - Laptop" },
       }
   - connect:
       expect_hello:

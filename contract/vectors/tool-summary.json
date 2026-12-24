@@ -71,7 +71,7 @@
             "{\"query\":\"Bach\"}",
             {}
           ],
-          "result": "Spotify: search · Bach"
+          "result": "Spotify: search - Bach"
         },
         {
           "fn": "toolSummary.toolCallSummary",
@@ -201,7 +201,7 @@
               "result": "{\"id\":\"3bad5213aaaa0000\",\"kind\":\"discussion\",\"path\":null,\"line\":null,\"on_chat_message\":{\"quote\":\"Which holder runs the session?\\nmore\"},\"comments\":[{\"id\":\"c1\",\"author\":\"user\",\"text\":\"Why?\"}]}"
             }
           ],
-          "result": "Replied on \"Which holder runs the session?\" · Done"
+          "result": "Replied on \"Which holder runs the session?\" - Done"
         },
         {
           "fn": "toolSummary.createToolSummaryNotes",
@@ -229,7 +229,7 @@
             "{\"comment_id\":\"3bad5213\",\"text\":\"Yes\"}",
             { "$handle": 8 }
           ],
-          "result": "Replied on \"the holder keeps it\" · Yes"
+          "result": "Replied on \"the holder keeps it\" - Yes"
         },
         {
           "on": 7,
@@ -730,7 +730,7 @@
               "result": "{\"id\":\"3bad5213aaaa0000\",\"session\":\"4aad5bedb15e09e5\",\"kind\":\"discussion\",\"path\":\"server/src/foo.ts\",\"line\":12,\"comments\":[{\"id\":\"c0ffee01\",\"author\":\"user\",\"text\":\"Why?\"},{\"id\":\"c0ffee02\",\"author\":\"Claude\",\"text\":\"Because.\"}]}"
             }
           ],
-          "result": "Replied on \"src/foo.ts:12\" · Because."
+          "result": "Replied on \"src/foo.ts:12\" - Because."
         },
         {
           "fn": "toolSummary.toolCallSummary",
@@ -824,7 +824,7 @@
               "result": "{\n  \"id\": \"3bad5213aaaa0000\",\n  \"session\": \"4aad5bedb15e09e5\",\n  \"kind\": \"discussion\",\n  \"path\": \"server/src/foo.ts\",\n  \"line\": 12,\n  \"comments\": [\n    {\n      \"id\": \"c0ffee01\",\n      \"author\": \"user\",\n      \"text\": \"Why?\"\n    },\n    {\n      \"id\": \"c0ffee02\",\n      \"author\": \"Claude\",\n      \"text\": \"Because.\"\n    }\n  ]\n}"
             }
           ],
-          "result": "Replied on \"src/foo.ts:12\" · Because"
+          "result": "Replied on \"src/foo.ts:12\" - Because"
         }
       ]
     },

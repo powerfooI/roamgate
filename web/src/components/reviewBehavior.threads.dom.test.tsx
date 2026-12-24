@@ -1326,7 +1326,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
           document.querySelector(
             ".diff-review-general .chat-thread[data-thread-id='t9'] > .chat-thread-count",
           )?.textContent,
-        ).toBe("a.ts:90 · outdated");
+        ).toBe("a.ts:90 | outdated");
         // Off the diff's lines: Fold is its own button, open or not.
         expect(shown(review, "t9")?.buttons).toEqual([
           "Reply",

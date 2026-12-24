@@ -76,7 +76,7 @@ function firstWords(text: string, limit = 60) {
 
 /**
  * A write's row line: the call's description, else, for a thread of a
- * Work item, "Replied on Work: <its title> · <first words>" (the review
+ * Work item, "Replied on Work: <its title> - <first words>" (the review
  * says whose it is), else the call's summary.
  */
 export function roamgateWriteHeadline(
@@ -91,5 +91,5 @@ export function roamgateWriteHeadline(
   const verb = VERBS[write.action];
   if (session?.target?.kind !== "work" || !session.title || !verb)
     return summary;
-  return `${verb} on ${session.title}${write.text ? ` · ${firstWords(write.text)}` : ""}`;
+  return `${verb} on ${session.title}${write.text ? ` - ${firstWords(write.text)}` : ""}`;
 }

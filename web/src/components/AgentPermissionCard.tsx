@@ -135,9 +135,9 @@ export function AgentPermissionCard({
         </strong>
         {compact ? null : (
           <small className="agent-permission-keys">
-            y allow{prompt.canAlways ? " · a always" : ""} · n deny · d/Esc
+            y allow{prompt.canAlways ? " | a always" : ""} | n deny | d/Esc
             dismiss
-            {prompt.noTerminal ? "" : " · t terminal"}
+            {prompt.noTerminal ? "" : " | t terminal"}
           </small>
         )}
         <TimeLeft left={left} noTerminal={prompt.noTerminal} />
@@ -339,7 +339,7 @@ function QuestionsForm({
       <div className="agent-permission-head">
         <strong>{prompt.agent} asks</strong>
         <small className="agent-permission-keys">
-          1–9 · ↑↓ · Tab · Enter answers · Esc dismisses
+          1–9 | ↑↓ | Tab | Enter answers | Esc dismisses
         </small>
         <TimeLeft left={left} noTerminal={prompt.noTerminal} />
       </div>

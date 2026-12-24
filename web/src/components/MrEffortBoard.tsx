@@ -170,7 +170,7 @@ function PlanCard({
           <span className="mr-reviews-next-text">{planNext(plan)}</span>
           <small className="mr-reviews-dense-meta">
             {plan.part ? plan.part.branch : "no part yet"}
-            {plan.by === "agent" ? " · by Claude" : ""}
+            {plan.by === "agent" ? " (by Claude)" : ""}
           </small>
         </span>
       </button>

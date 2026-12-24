@@ -58,14 +58,14 @@ if (
       });
       const block = container.querySelector(".agent-chat-shell")!;
       expect(block.getAttribute("aria-label")).toBe(
-        "You ran: echo hi && pwd, on desktop \u00b7 ~/devel/gstreamer/gstreamer-ocio",
+        "You ran: echo hi && pwd, on desktop | ~/devel/gstreamer/gstreamer-ocio",
       );
       expect(
         container.querySelector(".agent-chat-shell-you")!.textContent,
       ).toBe("You ran");
       expect(
         container.querySelector(".agent-chat-shell-where")!.textContent,
-      ).toBe("desktop \u00b7 ~/devel/gstreamer/gstreamer-ocio");
+      ).toBe("desktop | ~/devel/gstreamer/gstreamer-ocio");
       expect(
         container.querySelector(".agent-chat-shell-head")!.textContent,
       ).toStartWith("$echo hi && pwd");

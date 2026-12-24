@@ -106,7 +106,7 @@ if (
     );
     const resumes = pauseTime(pause.resume_at);
     const chip = container.querySelector("button")!;
-    expect(chip.textContent).toBe(`Paused · ${resumes}`);
+    expect(chip.textContent).toBe(`Paused | ${resumes}`);
     expect(chip.title).toContain(
       `Paused by the usage limit, resumes at ${resumes}`,
     );
@@ -199,7 +199,7 @@ if (
       />,
     );
     const badge = container.querySelector(".limit-pause-badge")!;
-    expect(badge.textContent).toBe(`Paused · ${pauseTime(pause.resume_at)}`);
+    expect(badge.textContent).toBe(`Paused | ${pauseTime(pause.resume_at)}`);
     expect(
       container.querySelector(".agent-row")!.getAttribute("aria-label"),
     ).toContain("Paused by the usage limit, resumes at");

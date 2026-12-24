@@ -1403,7 +1403,7 @@ export function useDiffCursor({
         {search.wholeWord ? "Word " : "Search "}
       </span>
       <mark>{search.pattern}</mark>
-      {`  match ${current + 1 || "-"} of ${hits.length}${search.wholeWord ? " (whole word)" : ""}${wrapped && current >= 0 ? ` · wrapped to the ${wrapped}` : ""}${unread ? ` · ${unread} file${unread === 1 ? "" : "s"} not read yet, not searched` : ""} · n / N next / previous · Esc clears`}
+      {`  match ${current + 1 || "-"} of ${hits.length}${search.wholeWord ? " (whole word)" : ""}${wrapped && current >= 0 ? ` | wrapped to the ${wrapped}` : ""}${unread ? ` | ${unread} file${unread === 1 ? "" : "s"} not read yet, not searched` : ""} | n / N next / previous | Esc clears`}
     </>
   ) : notFound ? (
     <>
@@ -1413,7 +1413,7 @@ export function useDiffCursor({
   ) : anchor !== null ? (
     <>
       <span className="diff-cursor-label">-- VISUAL LINE -- </span>
-      {`${Math.abs(at - anchor) + 1} line${Math.abs(at - anchor) === 0 ? "" : "s"} · Esc cancels`}
+      {`${Math.abs(at - anchor) + 1} line${Math.abs(at - anchor) === 0 ? "" : "s"} | Esc cancels`}
     </>
   ) : null;
 

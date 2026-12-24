@@ -163,7 +163,7 @@ if (process.env.ROAMGATE_CHAT_WRITES_DOM_TEST !== "1") {
       ),
     ).toEqual([
       "Answer the header bar question",
-      'Replied on "split the bar" · Both done',
+      'Replied on "split the bar" - Both done',
       'Moved "Kokoro voices" to Verify',
     ]);
     expect(rows.every((row) => row.classList.contains("is-write"))).toBe(true);

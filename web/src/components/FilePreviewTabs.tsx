@@ -84,7 +84,7 @@ export function FilePreviewTabs({
               aria-label={path}
               title={
                 preview
-                  ? `${path} · Preview: the next file opened replaces it. Double-click to keep open`
+                  ? `${path} | Preview: the next file opened replaces it. Double-click to keep open`
                   : path
               }
               aria-description={

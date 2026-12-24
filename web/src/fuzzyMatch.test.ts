@@ -19,7 +19,7 @@ describe("fuzzyMatch", () => {
   });
 
   test("ignores case and marks the original characters", () => {
-    expect(fuzzyMatch("ocio", "Reviews · OpenColorIO")?.positions).toEqual([
+    expect(fuzzyMatch("ocio", "Reviews / OpenColorIO")?.positions).toEqual([
       10, 14, 19, 20,
     ]);
   });

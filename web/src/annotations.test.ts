@@ -446,7 +446,7 @@ describe("terminal review annotations", () => {
     source: "terminal",
     anchor: "quote",
     paneId: "pane-one",
-    title: "Agent · pane-one",
+    title: "Agent | pane-one",
     quote: "Selected output\nnext line",
     comment: "Explain this result.",
     createdAt: 2,
@@ -488,7 +488,7 @@ describe("terminal review annotations", () => {
     ).toBe(terminal);
     const feedback = compileReviewFeedback(mixed);
     expect(feedback).toContain(
-      "2. terminal pane `Agent · pane-one` (selected passage):\n> Selected output\n> next line\n\nExplain this result.",
+      "2. terminal pane `Agent | pane-one` (selected passage):\n> Selected output\n> next line\n\nExplain this result.",
     );
     expect(feedback).toContain("3. `file.ts` (line 1)");
   });

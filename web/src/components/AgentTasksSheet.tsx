@@ -625,7 +625,7 @@ function TaskList({
                 <small>
                   {[task.detail, task.parent ? `from ${task.parent}` : null]
                     .filter(Boolean)
-                    .join(" \u00b7 ")}
+                    .join(" | ")}
                 </small>
               ) : null}
             </span>

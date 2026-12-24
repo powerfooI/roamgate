@@ -382,7 +382,7 @@ function McpRow({
         <span className="agent-mcp-status">{STATUS_LABEL[server.status]}</span>
       </div>
       {meta.length ? (
-        <div className="agent-mcp-meta">{meta.join(" \u00b7 ")}</div>
+        <div className="agent-mcp-meta">{meta.join(" | ")}</div>
       ) : null}
       {server.error ? <p className="agent-mcp-error">{server.error}</p> : null}
       {noSignIn ? (

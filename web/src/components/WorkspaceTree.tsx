@@ -329,7 +329,7 @@ function workspaceCard({
   lines.push(
     `${plural(paneCount, "pane")} in ${plural(Math.max(tabCount, 1), "tab")}${
       agentState
-        ? ` · agents ${ROW_AGENT_STATE_LABELS[agentState].toLowerCase()}`
+        ? ` | agents ${ROW_AGENT_STATE_LABELS[agentState].toLowerCase()}`
         : ""
     }`,
   );
@@ -2413,7 +2413,7 @@ function WorkspaceTabChips({
             className={`workspace-tab-chip is-${chip.status} ${
               workspaceFocused && chip.focused ? "is-active" : ""
             }`}
-            title={`${chip.number}: ${name} · ${status}`}
+            title={`${chip.number}: ${name} | ${status}`}
             aria-label={`Tab ${chip.number}, ${name}, ${status}`}
             onPointerDown={stop}
             onPointerMove={stop}

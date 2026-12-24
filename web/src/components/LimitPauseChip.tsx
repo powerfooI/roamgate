@@ -71,7 +71,7 @@ export function runLimitPauseAction(
 
 /**
  * The pane's session a usage limit paused, in its toolbar (over the
- * terminal and over the chat, phone and desktop): "Paused · 1:41 AM",
+ * terminal and over the chat, phone and desktop): "Paused | 1:41 AM",
  * the whole sentence in its title, its menu "Resume now" and "Don't
  * resume". Nothing when the session is not paused.
  */
@@ -182,7 +182,7 @@ export function LimitPauseNotice({
   );
 }
 
-/** A pane's pause in a list's detail line (" · Paused · 1:41 AM"). */
+/** A pane's pause in a list's detail line (" | Paused | 1:41 AM"). */
 export function LimitPauseNote({
   connectionId,
   paneId,
@@ -195,7 +195,7 @@ export function LimitPauseNote({
   const words = limitPauseWords(pause);
   return (
     <span className="limit-pause-note" title={words.text}>
-      {" · "}
+      {" | "}
       {words.short}
     </span>
   );

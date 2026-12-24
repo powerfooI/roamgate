@@ -203,7 +203,7 @@
 }
 
 .voice-chat-overlay-timer::before {
-  content: "\00b7";
+  content: "|";
   margin-right: 4px;
 }
 

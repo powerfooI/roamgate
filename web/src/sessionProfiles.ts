@@ -70,7 +70,7 @@ const WINDOW_NAMES: Record<string, string> = {
   seven_day: "weekly",
 };
 
-/** "Context 34% · 5-hour 61% · weekly 15%", or null without figures. */
+/** "Context 34% | 5-hour 61% | weekly 15%", or null without figures. */
 export function usageSummary(usage: SessionUsage | undefined): string | null {
   if (!usage) return null;
   const parts: string[] = [];
@@ -80,7 +80,7 @@ export function usageSummary(usage: SessionUsage | undefined): string | null {
     parts.push(
       `${WINDOW_NAMES[each.kind] ?? each.kind.replace(/_/g, " ")} ${Math.round(each.percent_used)}%`,
     );
-  return parts.length ? parts.join(" · ") : null;
+  return parts.length ? parts.join(" | ") : null;
 }
 
 /**

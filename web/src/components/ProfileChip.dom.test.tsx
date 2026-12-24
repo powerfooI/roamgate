@@ -290,7 +290,7 @@ if (
         "Keep this conversation on Acme",
       ]);
 
-      // Current account: bullet, "current", compact "34% · 61%", disabled.
+      // Current account: bullet, "current", compact "34% | 61%", disabled.
       const currentRow = row("Acme", continueGroup);
       expect(currentRow.disabled).toBe(true);
       expect(currentRow.querySelector(".profile-menu-dot")!.textContent).toBe(
@@ -301,7 +301,7 @@ if (
       );
       expect(
         currentRow.querySelector(".profile-menu-compact-usage")!.textContent,
-      ).toBe("34% · 61%");
+      ).toBe("34% | 61%");
 
       // Account near its limit (>=95% red, 7d >=80% warn): clickable move action.
       const workRow = row("work", continueGroup);
@@ -311,7 +311,7 @@ if (
       );
       expect(
         workRow.querySelector(".profile-menu-compact-usage")!.textContent,
-      ).toBe("98% · 86%");
+      ).toBe("98% | 86%");
       expect(
         [...workRow.querySelectorAll(".profile-menu-usage-pct")].map((el) =>
           el.getAttribute("data-level"),
@@ -373,12 +373,12 @@ if (
       expect(codexRow.disabled).toBe(false);
       expect(
         codexRow.querySelector(".profile-menu-compact-usage")!.textContent,
-      ).toBe("0% · 0%");
+      ).toBe("0% | 0%");
       const agyRow = row("Agy", handoffGroup);
       expect(agyRow.disabled).toBe(false);
       expect(
         agyRow.querySelector(".profile-menu-compact-usage")!.textContent,
-      ).toBe("16% · 11%");
+      ).toBe("16% | 11%");
 
       // 4. "Start a new session with…": collapsed by default; expanding shows every profile with NO bars.
       const startGroup = group("Start a new session with…");
@@ -523,7 +523,7 @@ if (
       );
 
       // Usage limit group has Retry and NO duplicate usage bars.
-      const limitGroup = group("Usage limit · resets 5:20 PM");
+      const limitGroup = group("Usage limit | resets 5:20 PM");
       expect(meters(limitGroup)).toEqual([]);
       const retryRow = row("Retry with work", limitGroup);
       await React.act(async () => retryRow.click());
@@ -834,7 +834,7 @@ if (
     await renderMenu(menu, async ({ container, group, row }) => {
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on work · through Proxy",
+        "Claude on work (through Proxy)",
       );
       // The launch profiles: the current one marked, the other a click away.
       const launchGroup = group("Launch it with…");

@@ -539,7 +539,7 @@ mod tests {
         let links = match_workspaces(
             &item(),
             &[
-                labelled(ws("review"), "Reviews \u{b7} app"),
+                labelled(ws("review"), "Reviews / app"),
                 with_branch(ws("a"), "fix-pitch"),
                 with_branch(labelled(ws("made"), "renamed by hand"), "x"),
             ],
@@ -605,7 +605,7 @@ mod tests {
                 with_branch(labelled(ws("a"), "app !12 pitch"), "main"),
                 labelled(ws("b"), "app !123"),
                 c,
-                labelled(ws("r"), "Reviews \u{b7} app"),
+                labelled(ws("r"), "Reviews / app"),
                 x,
             ],
             Some(&at("r")),

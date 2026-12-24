@@ -284,7 +284,7 @@ export function MrOverrideSummary({
           <dt>Lane</dt>
           <dd>
             {MR_LANE_TITLE[entry.lane]}
-            {entry.laneWhy ? <small> · {entry.laneWhy}</small> : null}
+            {entry.laneWhy ? <small> | {entry.laneWhy}</small> : null}
           </dd>
         </div>
       ) : null}

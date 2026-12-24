@@ -136,7 +136,7 @@ describe("panes on connections that are not displayed", () => {
     // Real panes, labelled with their connection.
     expect(entries[1]).toMatchObject({
       paneId: "p2",
-      paneLabel: "Desktop · Pane p2",
+      paneLabel: "Desktop | Pane p2",
       title: "tracing",
       agent: "claude",
       connectionId: "desktop",

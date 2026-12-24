@@ -263,7 +263,7 @@ if (
       ).toBeNull();
       // Outdated: the line it was on and its words, and the count says so.
       expect(listed.textContent).toContain(
-        'Outdated: was on line 10 · "Call 1 on 2026-11-19 stopped listening at 23:31 after an',
+        'Outdated: was on line 10 | "Call 1 on 2026-11-19 stopped listening at 23:31 after an',
       );
       expect(listed.querySelector("summary")?.textContent).toContain(
         "1 outdated: its lines changed",

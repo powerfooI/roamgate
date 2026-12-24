@@ -701,7 +701,7 @@ not set up by this command.
 ## PWA instance names
 
 **Preferences > Instance > Title suffix** turns `Roamgate` into, for example,
-`Roamgate · Home` in the page title and PWA name, so several servers are easy to
+`Roamgate - Home` in the page title and PWA name, so several servers are easy to
 tell apart. The suffix (up to 32 characters) is saved on the server and shared by
 all viewers. Set it before installing the PWA; already installed apps (especially
 on Android) may keep the old name until the browser updates the manifest or you

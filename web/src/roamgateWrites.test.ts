@@ -73,7 +73,7 @@ test("a reply on a Work item's thread names the item", () => {
       text: "Right: splitting the bar keeps the title\nmore",
     }),
   ).toBe(
-    "Replied on Work: Inspector header bar · Right: splitting the bar keeps the title",
+    "Replied on Work: Inspector header bar - Right: splitting the bar keeps the title",
   );
   // The call's description wins; another review keeps the summary.
   expect(

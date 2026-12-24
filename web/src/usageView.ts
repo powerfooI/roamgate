@@ -279,7 +279,7 @@ export function nameSession(
     (run.cwd ? basename(run.cwd) : "") ||
     `Session ${run.session_id.slice(0, 8)}`;
   const place = live
-    ? [live.workspaceLabel, live.serverLabel].filter(Boolean).join(" · ")
+    ? [live.workspaceLabel, live.serverLabel].filter(Boolean).join(" | ")
     : run.cwd
       ? basename(run.cwd)
       : "";
@@ -333,7 +333,7 @@ export function resetWords(at: string | undefined, now = new Date()) {
 }
 
 /** What a menu row says of an account's usage: its 5-hour and weekly use
- * ("5h 34% · 7d 61%", each the tightest of its windows: Claude's per-model
+ * ("5h 34% | 7d 61%", each the tightest of its windows: Claude's per-model
  * weeks and agy's model groups fold in), the soonest reset of those, the
  * warning level of the higher, and every window in `title`. */
 export type MenuMeter = {
@@ -386,7 +386,7 @@ export function menuMeter(
   const state = readingWords(usage);
   const source = sourceWords(usage);
   return {
-    text: [...percents, reset].filter(Boolean).join(" · "),
+    text: [...percents, reset].filter(Boolean).join(" | "),
     level: warnLevel(top),
     bars: shown.map((window, index) => ({
       label: PERIODS[index]!,

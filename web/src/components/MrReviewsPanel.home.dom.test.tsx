@@ -154,7 +154,7 @@ if (
                 connectionId: "local",
                 connectionLabel: "Desktop",
                 workspaceId: "w-reviews",
-                label: "Reviews \u00b7 app",
+                label: "Reviews / app",
                 why: ["review"],
               },
             ],

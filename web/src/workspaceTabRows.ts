@@ -5,7 +5,7 @@ import { basename } from "./utils";
 export type WorkspaceTabRow = {
   tabId: string;
   number: number;
-  /** Display title: meaningful label or `Tab N`, plus ` · folder` when known. */
+  /** Display title: meaningful label or `Tab N`, plus ` / folder` when known. */
   title: string;
   focused: boolean;
 };
@@ -54,7 +54,7 @@ export function workspaceTabRows(
     const row: WorkspaceTabRow = {
       tabId: tab.tab_id,
       number: position,
-      title: folder && folder !== label ? `${label} · ${folder}` : label,
+      title: folder && folder !== label ? `${label} / ${folder}` : label,
       focused: tab.focused,
     };
     const group = rows.get(tab.workspace_id);

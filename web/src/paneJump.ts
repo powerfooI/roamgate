@@ -189,7 +189,7 @@ function connectionPaneEntries(
       entries.push({
         ...entry,
         key: `${view.connection.id}:${pane.pane_id}`,
-        paneLabel: `${view.connection.label} · ${entry.paneLabel}`,
+        paneLabel: `${view.connection.label} | ${entry.paneLabel}`,
         connectionId: view.connection.id,
       });
     }

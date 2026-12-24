@@ -352,5 +352,5 @@ export function renderedWhere(anchor: ReviewAnchor): string {
       : render?.selector
         ? render.selector
         : "";
-  return [place || "The whole page", what].filter(Boolean).join(" · ");
+  return [place || "The whole page", what].filter(Boolean).join(" | ");
 }

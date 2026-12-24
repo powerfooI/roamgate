@@ -55,7 +55,7 @@ test("a workspace's row on the Work board: its board's project and that project'
     paneIds: ["w1:p1"],
   });
   expect(workSwitchLine(caps, { projects, items })).toBe(
-    "gst2 · 2 open · 1 for you",
+    "gst2 | 2 open | 1 for you",
   );
   const gst = workWorkspaceOf(
     "desktop",
@@ -70,7 +70,7 @@ test("a workspace's row on the Work board: its board's project and that project'
     panes,
   );
   expect(workSwitchLine(gst, { projects, items })).toBe(
-    "gstreamer · 3 open · 2 for you",
+    "gstreamer | 3 open | 2 for you",
   );
 });
 
@@ -88,6 +88,6 @@ test("a workspace elsewhere named as a project shows that project's board", () =
     { workspace_id: "w4", pane_id: "w4:p1", cwd: "/Users/me/gst2" },
   ]);
   expect(workSwitchLine(gst2, { projects, items })).toBe(
-    "gst2 · 2 open · 1 for you",
+    "gst2 | 2 open | 1 for you",
   );
 });

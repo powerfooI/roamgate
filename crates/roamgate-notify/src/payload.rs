@@ -123,7 +123,7 @@ pub fn task_push_payload(task: &Map<String, Value>, path: Option<&str>) -> Map<S
             .filter(|part| !part.is_empty())
             .map(|part| slice_utf16(&part, 80).to_owned())
             .collect::<Vec<_>>()
-            .join(" \u{b7} ");
+            .join(" | ");
         let blocked = text(task, "kind") == Some("blocked");
         let title = field(task, "title").cloned().unwrap_or_else(|| {
             Value::String(
@@ -260,7 +260,7 @@ mod tests {
             Value::Object(payload),
             json!({
                 "title": "Roamgate agent needs input",
-                "body": "Claude \u{b7} roamgate \u{b7} p1",
+                "body": "Claude | roamgate | p1",
                 "tag": "[\"roamgate-task\",\"alpha\",3,\"p1\"]",
                 "target": {
                     "connectionId": "alpha",
@@ -286,16 +286,13 @@ mod tests {
         let cases = [
             (
                 json!({ "connectionLabel": " Desk ", "workspaceLabel": " ", "tabLabel": "", "tabId": "t1" }),
-                "Claude \u{b7} Desk \u{b7} w1 \u{b7} t1",
+                "Claude | Desk | w1 | t1",
             ),
             (
                 json!({ "workspaceLabel": "x".repeat(100), "tabLabel": "Tab" }),
-                &*format!("Claude \u{b7} {} \u{b7} Tab", "x".repeat(80)),
+                &*format!("Claude | {} | Tab", "x".repeat(80)),
             ),
-            (
-                json!({ "workspaceLabel": null }),
-                "Claude \u{b7} w1 \u{b7} p1",
-            ),
+            (json!({ "workspaceLabel": null }), "Claude | w1 | p1"),
         ];
         for (extra, body) in cases {
             let mut value = blocked();

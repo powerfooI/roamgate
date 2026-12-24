@@ -138,15 +138,15 @@ async function registerDomTests() {
     expect(button("Reset to default").disabled).toBe(true);
     await flow.respond(0, "Home");
     expect(input().value).toBe("Home");
-    expect(savedName()).toBe("Roamgate \u00b7 Home");
+    expect(savedName()).toBe("Roamgate - Home");
     expect(button("Save").disabled).toBe(true);
 
     await edit("  Work   Laptop  ");
     expect(container.querySelector("output")?.textContent).toBe(
-      "Roamgate \u00b7 Work Laptop",
+      "Roamgate - Work Laptop",
     );
     expect(container.textContent).toContain("Preview (not saved)");
-    expect(document.title).toBe("Roamgate \u00b7 Home");
+    expect(document.title).toBe("Roamgate - Home");
     expect(flow.requests).toHaveLength(1);
     await click("Save");
     expect(flow.requests[1].init.method).toBe("PUT");
@@ -154,18 +154,18 @@ async function registerDomTests() {
       title_suffix: "Work Laptop",
     });
     expect(input().disabled).toBe(true);
-    expect(savedName()).toBe("Roamgate \u00b7 Home");
+    expect(savedName()).toBe("Roamgate - Home");
     expect(container.textContent).not.toContain("Saved for this");
     await flow.respond(1, "Work Laptop");
     expect(input().value).toBe("Work Laptop");
-    expect(savedName()).toBe("Roamgate \u00b7 Work Laptop");
+    expect(savedName()).toBe("Roamgate - Work Laptop");
     expect(container.querySelector("output")).toBeNull();
     expect(container.textContent).toContain(
       "Saved for this Roamgate instance.",
     );
-    expect(document.title).toBe("Roamgate \u00b7 Work Laptop");
+    expect(document.title).toBe("Roamgate - Work Laptop");
     for (const meta of document.querySelectorAll("meta"))
-      expect(meta.getAttribute("content")).toBe("Roamgate \u00b7 Work Laptop");
+      expect(meta.getAttribute("content")).toBe("Roamgate - Work Laptop");
   });
 
   test("load failure keeps mutations disabled and supports retry", async () => {
@@ -182,7 +182,7 @@ async function registerDomTests() {
     expect(container.textContent).toContain("Loading instance name...");
     await flow.respond(1, "Office");
     expect(input().disabled).toBe(false);
-    expect(savedName()).toBe("Roamgate \u00b7 Office");
+    expect(savedName()).toBe("Roamgate - Office");
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -194,13 +194,13 @@ async function registerDomTests() {
     await click("Save");
     await flow.fail(1, "Could not persist settings");
     expect(input().value).toBe("Office");
-    expect(savedName()).toBe("Roamgate \u00b7 Home");
-    expect(document.title).toBe("Roamgate \u00b7 Home");
+    expect(savedName()).toBe("Roamgate - Home");
+    expect(document.title).toBe("Roamgate - Home");
     expect(container.textContent).toContain("Could not persist settings");
     expect(container.textContent).not.toContain("Saved for this");
     await click("Retry");
     await flow.respond(2, "Office");
-    expect(document.title).toBe("Roamgate \u00b7 Office");
+    expect(document.title).toBe("Roamgate - Office");
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -214,8 +214,8 @@ async function registerDomTests() {
     });
     expect(container.querySelector("output")?.textContent).toBe("Roamgate");
     await flow.fail(1, "Reset failed");
-    expect(savedName()).toBe("Roamgate \u00b7 Office");
-    expect(document.title).toBe("Roamgate \u00b7 Office");
+    expect(savedName()).toBe("Roamgate - Office");
+    expect(document.title).toBe("Roamgate - Office");
     await click("Retry");
     await flow.respond(2, "");
     expect(input().value).toBe("");
@@ -241,7 +241,7 @@ async function registerDomTests() {
     });
     expect(flow.requests).toHaveLength(2);
     await flow.respond(1, "Work");
-    expect(savedName()).toBe("Roamgate \u00b7 Work");
+    expect(savedName()).toBe("Roamgate - Work");
   });
 
   test("validates Unicode codepoint length and controls while rendering plain text safely", async () => {
@@ -283,8 +283,8 @@ async function registerDomTests() {
     expect(input().disabled).toBe(true);
     await flow.respond(1, "Work");
     expect(input().disabled).toBe(false);
-    expect(savedName()).toBe("Roamgate \u00b7 Work");
-    expect(document.title).toBe("Roamgate \u00b7 Work");
+    expect(savedName()).toBe("Roamgate - Work");
+    expect(document.title).toBe("Roamgate - Work");
   });
 
   test("reopening after an interrupted failed save exposes the error and allows a fresh read", async () => {
@@ -298,10 +298,10 @@ async function registerDomTests() {
     await flow.fail(1, "Connection lost");
     expect(container.textContent).toContain("Connection lost");
     expect(button("Save").disabled).toBe(true);
-    expect(document.title).toBe("Roamgate \u00b7 Home");
+    expect(document.title).toBe("Roamgate - Home");
     await click("Retry");
     await flow.respond(2, "Home");
-    expect(savedName()).toBe("Roamgate \u00b7 Home");
+    expect(savedName()).toBe("Roamgate - Home");
     expect(input().disabled).toBe(false);
   });
 
@@ -316,8 +316,8 @@ async function registerDomTests() {
     await edit("Next draft");
     await flow.respond(0, "Old name");
     expect(input().value).toBe("Next draft");
-    expect(savedName()).toBe("Roamgate \u00b7 Work");
-    expect(document.title).toBe("Roamgate \u00b7 Work");
+    expect(savedName()).toBe("Roamgate - Work");
+    expect(document.title).toBe("Roamgate - Work");
   });
 
   test("settings search matches controls and groups without changing the open page", async () => {

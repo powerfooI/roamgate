@@ -1102,7 +1102,7 @@ export function useWorkMode({
   const projectName = (id: string) =>
     projects.find((each) => each.id === id)?.name ?? id;
   const status = data
-    ? `${forYou} for you · ${openCount} open${scope && forYouAll > forYou ? ` · ${forYouAll} for you in all` : ""}`
+    ? `${forYou} for you | ${openCount} open${scope && forYouAll > forYou ? ` | ${forYouAll} for you in all` : ""}`
     : error
       ? `Not loaded: ${error}`
       : "Loading...";
@@ -2049,7 +2049,7 @@ export function useWorkMode({
           <span className={forYou ? "work-status-you" : undefined}>
             {forYou}
           </span>
-          {" · "}
+          {" | "}
           {openCount}
         </span>
       ) : (
@@ -3381,7 +3381,7 @@ function WorkCard({
               ? (item.doneAt ?? item.updatedAt)
               : item.updatedAt,
           )}
-          {item.by === "agent" ? " · by an agent" : ""}
+          {item.by === "agent" ? " (by an agent)" : ""}
         </small>
         {live && mobile ? (
           <button

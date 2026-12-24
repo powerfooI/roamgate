@@ -291,9 +291,9 @@ if (
       const words = (toggle: Element) =>
         [...toggle.children].map(text).filter(Boolean).join(" ");
       expect(toggles().map(words)).toEqual([
-        "Just remote investment · Development 1:15 Pending",
-        "Waiting for an answer · 1 question 1:00 Question",
-        "Not logged · 1 block, not reported Not logged",
+        "Just remote investment | Development 1:15 Pending",
+        "Waiting for an answer | 1 question 1:00 Question",
+        "Not logged | 1 block, not reported Not logged",
       ]);
       expect(
         toggles()[0]!.querySelector(".hours-line-time")!.getAttribute("title"),

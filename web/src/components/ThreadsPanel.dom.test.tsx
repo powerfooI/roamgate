@@ -212,7 +212,7 @@ if (
     expect(
       panel.host.querySelector(".threads-panel-head .threads-panel-count")
         ?.textContent,
-    ).toBe("12 open · 3 resolved, show");
+    ).toBe("12 open | 3 resolved, show");
     const show = panel.host.querySelector<HTMLButtonElement>(
       ".threads-panel-list .threads-panel-resolved-toggle",
     );

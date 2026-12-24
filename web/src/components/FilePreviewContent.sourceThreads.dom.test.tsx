@@ -327,7 +327,7 @@ if (
       ).toBe("2");
       expect(page.content.contains(box)).toBe(true);
       expect(box?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · line 2`,
+        `${PATH} | line 2`,
       );
       expect(box?.querySelector("blockquote")?.textContent).toBe(
         "    let a = 1;",
@@ -349,7 +349,7 @@ if (
         page.draft()?.closest<HTMLElement>(".cm-source-threads")?.dataset.line,
       ).toBe("10");
       expect(page.draft()?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · lines 9-10`,
+        `${PATH} | lines 9-10`,
       );
       expect(page.draft()?.querySelector("blockquote")?.textContent).toBe(
         "    x * 2\n}",
@@ -359,7 +359,7 @@ if (
       await page.goTo(3);
       await page.keys("C");
       expect(page.draft()?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · line 3`,
+        `${PATH} | line 3`,
       );
       expect(page.draft()?.previousElementSibling).toBe(page.card("t1"));
       await page.closeDraft();
@@ -501,7 +501,7 @@ if (
         await press(prompt!, "Enter");
       }
       expect(page.draft()?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · line 4`,
+        `${PATH} | line 4`,
       );
       await page.closeDraft();
       expect(page.draft()).toBeNull();
@@ -627,7 +627,7 @@ if (
       const text = async () =>
         EditorView.findFromDOM(await page.draftEditor())!.state.doc.toString();
       expect(page.draft()?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · line 2`,
+        `${PATH} | line 2`,
       );
       expect(await text()).toBe("```suggestion:-0+0\n    let a = 1;\n```\n");
       // The box has its Suggest button, as the diff's has.
@@ -654,7 +654,7 @@ if (
       await page.goTo(9, 10);
       await page.keys("s");
       expect(page.draft()?.querySelector("strong")?.textContent).toBe(
-        `${PATH} · lines 9-10`,
+        `${PATH} | lines 9-10`,
       );
       expect(await text()).toBe("```suggestion:-1+0\n    x * 2\n}\n```\n");
       const editor = EditorView.findFromDOM(await page.draftEditor())!;

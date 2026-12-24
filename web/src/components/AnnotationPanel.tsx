@@ -102,16 +102,16 @@ function HeldCommentEditor({
 
 function annotationLocation(annotation: ReviewAnnotation) {
   if (annotation.source === "terminal")
-    return `Terminal · ${annotation.title} · selected passage`;
+    return `Terminal | ${annotation.title} | selected passage`;
   if (annotation.source === "diff") {
-    return `Diff · ${annotation.path} · ${diffReviewLineLabel(annotation)}`;
+    return `Diff | ${annotation.path} | ${diffReviewLineLabel(annotation)}`;
   }
   if (annotation.anchor === "line") {
-    return `File · ${annotation.path} · ${fileReviewLineLabel(annotation)}`;
+    return `File | ${annotation.path} | ${fileReviewLineLabel(annotation)}`;
   }
   return annotation.section.length
-    ? `Markdown · ${annotation.path} · ${annotation.section.join(" › ")}`
-    : `Markdown · ${annotation.path} · selected passage`;
+    ? `Markdown | ${annotation.path} | ${annotation.section.join(" › ")}`
+    : `Markdown | ${annotation.path} | selected passage`;
 }
 
 function paneLabel(pane: Pane) {

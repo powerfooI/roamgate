@@ -231,7 +231,7 @@ if (
       { agent: "codex", account: "codex-work" },
       { ...data, profile: "Claude" },
     );
-    expect(codexWork.chip).toBe("Codex · codex-work");
+    expect(codexWork.chip).toBe("Codex | codex-work");
 
     // Claude on its account, with its bars.
     const work = await chipAndHeader(

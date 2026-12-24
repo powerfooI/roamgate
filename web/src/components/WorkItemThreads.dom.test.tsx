@@ -1033,7 +1033,7 @@ if (
         await wait(20);
       });
       await noCursor();
-      expect(chip().textContent).toBe(`${open} open · ${open + 1}`);
+      expect(chip().textContent).toBe(`${open} open of ${open + 1}`);
       expect(card(done.id)!.classList.contains("is-folded")).toBe(true);
       // Unresolved only: gone, the open ones stay.
       await click(statusButton("Unresolved only"));

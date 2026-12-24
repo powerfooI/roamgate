@@ -189,7 +189,7 @@ fn setup(options: Options) -> Setup {
         workspaces: Mutex::new(vec![
             // Herdr's list gives no folder here: its pane does.
             json!({"workspace_id": "w-clone", "label": "gstreamer"}),
-            json!({"workspace_id": "w-review", "label": "Reviews \u{b7} gstreamer",
+            json!({"workspace_id": "w-review", "label": "Reviews / gstreamer",
                 "cwd": "/src/gstreamer.worktrees/review"}),
         ]),
         panes: Mutex::new(vec![

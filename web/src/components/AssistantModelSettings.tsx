@@ -562,7 +562,7 @@ export function AssistantModelSettings({
                   <strong>Custom models</strong>
                   <span>
                     {customEndpoint
-                      ? `${provider?.label ?? config.provider} · ${endpointHost(customEndpoint.base_url)}`
+                      ? `${provider?.label ?? config.provider} | ${endpointHost(customEndpoint.base_url)}`
                       : "Connect an OpenAI- or Anthropic-compatible endpoint."}
                   </span>
                 </div>

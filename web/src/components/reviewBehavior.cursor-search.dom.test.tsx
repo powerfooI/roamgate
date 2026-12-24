@@ -57,7 +57,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await review.search("foo");
         expect(at()).toBe("a.ts:1");
         expect(review.searchLine()).toBe(
-          "Search foo  match 1 of 3 · n / N next / previous · Esc clears",
+          "Search foo  match 1 of 3 | n / N next / previous | Esc clears",
         );
         await review.press("n");
         expect(at()).toBe("a.ts:3");
@@ -139,7 +139,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await review.press("n");
         expect(review.cursorLine()?.text).toBe("foo one");
         expect(review.searchLine()).toContain(
-          "match 1 of 2 · wrapped to the top",
+          "match 1 of 2 | wrapped to the top",
         );
         expect(review.notices()).toContain(
           "Search hit the bottom, continuing at the top",
@@ -147,14 +147,14 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await review.press("N");
         expect(review.cursorLine()?.text).toBe("foo two");
         expect(review.searchLine()).toContain(
-          "match 2 of 2 · wrapped to the bottom",
+          "match 2 of 2 | wrapped to the bottom",
         );
         expect(review.notices()).toContain(
           "Search hit the top, continuing at the bottom",
         );
         // Not past an end: no word of a wrap.
         await review.press("N");
-        expect(review.searchLine()).toContain("match 1 of 2 ·");
+        expect(review.searchLine()).toContain("match 1 of 2 |");
         expect(review.searchLine()).not.toContain("wrapped");
         await review.unmount();
       });
@@ -242,7 +242,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
           await review.press("n");
           expect(review.cursorLine()?.text).toBe("Add foo");
           expect(review.searchLine()).toContain(
-            "match 1 of 3 · wrapped to the top",
+            "match 1 of 3 | wrapped to the top",
           );
           await review.unmount();
         },

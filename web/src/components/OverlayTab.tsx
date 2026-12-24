@@ -246,7 +246,7 @@ export function OverlayTabFrame({
         <span className="overlay-tab-title">
           {title}
           {shortcut && !sheet ? (
-            <span className="overlay-tab-shortcut"> · {shortcut}</span>
+            <span className="overlay-tab-shortcut"> ({shortcut})</span>
           ) : null}
         </span>
         <div className="overlay-tab-actions">

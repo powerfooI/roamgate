@@ -964,5 +964,5 @@ export function removeDeliveredReviewAnnotations(
 }
 
 export function terminalAnnotationTitle(pane: Pane): string {
-  return `${pane.agent?.trim() || "Terminal"} · ${pane.pane_id.slice(0, 8)}`;
+  return `${pane.agent?.trim() || "Terminal"} | ${pane.pane_id.slice(0, 8)}`;
 }

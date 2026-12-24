@@ -183,7 +183,7 @@ function BrowserTransportStatus({ onAction }: { onAction?: () => void }) {
     );
   const statusLabel = `${label}${
     typeof clientCount === "number"
-      ? ` · ${clientCount} browser${clientCount === 1 ? "" : "s"}`
+      ? ` | ${clientCount} browser${clientCount === 1 ? "" : "s"}`
       : ""
   }`;
   return (

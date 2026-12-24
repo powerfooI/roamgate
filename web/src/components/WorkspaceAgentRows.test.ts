@@ -77,22 +77,22 @@ function title(markup: string): string {
 
 test("agent titles preserve escaped labels and nested pane IDs as text", () => {
   const label = `<review> & "quoted" 'work'`;
-  expect(title(renderRow(pane(), [tab(label)]))).toBe(`${label} · Alice`);
+  expect(title(renderRow(pane(), [tab(label)]))).toBe(`${label} | Alice`);
   expect(title(renderRow(pane(), [tab(label)], { showPaneId: true }))).toBe(
-    `${label} · Alice · p1`,
+    `${label} | Alice | p1`,
   );
 });
 
 test("nested rows prioritize tab names and deduplicate the directory", () => {
   expect(title(renderRow(pane(), [tab(" Alice ")]))).toBe("Alice");
-  expect(title(renderRow(pane(), [tab("Planning")]))).toBe("Planning · Alice");
+  expect(title(renderRow(pane(), [tab("Planning")]))).toBe("Planning | Alice");
   expect(
     title(
       renderRow(pane({ foreground_cwd: "C:\\projects\\Infra\\" }), [
         tab("Planning"),
       ]),
     ),
-  ).toBe("Planning · Infra");
+  ).toBe("Planning | Infra");
   expect(
     title(renderRow(pane(), [tab("Wrong", "t1", "w2"), tab("Alice")])),
   ).toBe("Alice");
@@ -122,7 +122,7 @@ test("only agents with actual icons lose their redundant text name", () => {
   }
   for (const agent of ["custom-agent", "omp", "droid", "hermes"]) {
     expect(title(renderRow(pane({ agent }), [tab("Alice")]))).toBe(
-      `Alice · ${agent}`,
+      `Alice | ${agent}`,
     );
     expect(title(renderRow(pane({ agent, cwd: undefined }), []))).toBe(agent);
   }
@@ -170,10 +170,10 @@ test("pane IDs appear only for same-tab agents or ambiguous workspace titles", (
   const ids = nestedAgentPaneIds([first, second], []);
   expect(
     title(renderRow(first, [], { showPaneId: ids.has(first.pane_id) })),
-  ).toBe("Alice · p1");
+  ).toBe("Alice | p1");
   expect(
     title(renderRow(second, [], { showPaneId: ids.has(second.pane_id) })),
-  ).toBe("Alice · p2");
+  ).toBe("Alice | p2");
 });
 
 test("nested details preserve names, pane IDs, full paths, default tabs and status", () => {
@@ -196,9 +196,9 @@ test("standalone Agents rows retain their title, subtitle and details", () => {
     workspaceLabel: "Workspace",
     showPaneId: true,
   });
-  expect(title(markup)).toBe("Workspace · Alice · p1");
-  expect(markup).toContain('class="agent-sub muted">claude · Alice</div>');
-  expect(markup).toContain('title="w1:p1 · Alice · /projects/Alice"');
+  expect(title(markup)).toBe("Workspace | Alice | p1");
+  expect(markup).toContain('class="agent-sub muted">claude | Alice</div>');
+  expect(markup).toContain('title="w1:p1 | Alice | /projects/Alice"');
   expect(markup).toContain(
     'aria-label="claude pane, tab Alice, status working"',
   );
@@ -212,8 +212,8 @@ test("server summaries use the source tab label instead of a matching local ID",
     tabLabel: "Remote tab",
     serverLabel: "Remote server",
   });
-  expect(title(markup)).toBe("Remote workspace · Remote tab");
-  expect(markup).toContain("Remote server · claude · Alice");
+  expect(title(markup)).toBe("Remote workspace | Remote tab");
+  expect(markup).toContain("Remote server | claude | Alice");
   expect(markup).not.toContain("Local tab");
   expect(
     title(

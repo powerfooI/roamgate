@@ -61,7 +61,7 @@ pub fn parse_codex_session_tasks(records: &[Obj]) -> Vec<Value> {
                         .into_iter()
                         .filter(|word| !word.is_empty())
                         .collect::<Vec<_>>()
-                        .join(" · ");
+                        .join(" | ");
                     let id = js::truthy(sv(item.get("id"))).unwrap_or(&thread).to_owned();
                     by_thread.insert(thread.clone(), tasks.len());
                     if !path.is_empty() {
@@ -148,7 +148,7 @@ pub fn parse_codex_session_tasks(records: &[Obj]) -> Vec<Value> {
                         .into_iter()
                         .filter(|word| !word.is_empty())
                         .collect::<Vec<_>>()
-                        .join(" · ");
+                        .join(" | ");
                     by_thread.insert(thread.clone(), tasks.len());
                     tasks.push(obj! {
                         "id" => call,
@@ -326,7 +326,7 @@ mod tests {
             tasks,
             vec![json!({
                 "id": "call_6af9", "kind": "agent", "title": "read_readme",
-                "detail": "gpt-6.2-sol · low",
+                "detail": "gpt-6.2-sol | low",
                 "agentId": "01a26b64-9535-7521-b7d4-7b4eb017b37b",
                 "status": "running", "startedAt": "2026-12-12T17:54:43.781Z",
             })]
@@ -358,7 +358,7 @@ mod tests {
             tasks,
             vec![json!({
                 "id": "c2", "kind": "agent", "title": "Review this comment",
-                "detail": "explorer · Descartes",
+                "detail": "explorer | Descartes",
                 "agentId": "019ef505-2ddb-71a1-b89c-970ed1ffe722",
                 "status": "completed", "startedAt": "2026-06-23T15:04:10.000Z",
                 "endedAt": "2026-06-23T15:06:00.000Z",

@@ -171,7 +171,7 @@ function SessionList({
               hour: "numeric",
               minute: "2-digit",
             })}
-            {session.pinned ? " · pinned" : ""}
+            {session.pinned ? " (pinned)" : ""}
           </span>
         </li>
       ))}
@@ -256,16 +256,16 @@ function AccountCard({
               usage?.usage?.email,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(" | ")}
           </p>
           <p>
             {signIn}
-            {usage ? ` · ${readingWords(usage)}` : ""}
+            {usage ? ` | ${readingWords(usage)}` : ""}
             {usage?.error && usage.status === "failed"
               ? ` (${usage.error})`
               : ""}
             {sourceWords(usage) ? (
-              <small className="usage-source"> · {sourceWords(usage)}</small>
+              <small className="usage-source"> | {sourceWords(usage)}</small>
             ) : null}
           </p>
         </div>
@@ -466,9 +466,9 @@ export function UsageViewBody({
               ))}
             </p>
             <p>
-              Auto-switch {chain.auto_switch ? "on" : "off"} · lines 5h{" "}
+              Auto-switch {chain.auto_switch ? "on" : "off"} | lines 5h{" "}
               {chain.five_hour_line}%, week {chain.weekly_line}%
-              {next ? ` · next: ${next}` : " · no account has headroom"}
+              {next ? ` | next: ${next}` : " | no account has headroom"}
             </p>
             {chain.auto_switch && data.returnAfterReset ? (
               <p className="usage-note">
@@ -531,7 +531,7 @@ export function UsageViewBody({
               {back ? (
                 <span className="usage-own-return">
                   {" "}
-                  · moved here by the chain; back on {back.to}{" "}
+                  | moved here by the chain; back on {back.to}{" "}
                   {back.at
                     ? `when its 5-hour window resets (${new Date(
                         back.at,

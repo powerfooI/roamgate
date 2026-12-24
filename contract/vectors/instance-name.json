@@ -23,7 +23,7 @@
         {
           "fn": "instanceName.instanceDisplayName",
           "args": ["Home Office"],
-          "result": "Roamgate · Home Office"
+          "result": "Roamgate - Home Office"
         },
         {
           "fn": "instanceName.normalizeTitleSuffix",

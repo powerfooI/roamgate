@@ -23,7 +23,7 @@ export function TabRow({
 }) {
   const prefix = `Tab ${row.number}`;
   const hasNumber =
-    row.title === prefix || row.title.startsWith(`${prefix} \u00b7 `);
+    row.title === prefix || row.title.startsWith(`${prefix} / `);
   return (
     <div
       className={`agent-row is-nested workspace-tab-row ${

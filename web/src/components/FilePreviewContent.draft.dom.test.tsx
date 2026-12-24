@@ -151,7 +151,7 @@ if (
     expect(box?.previousElementSibling?.getAttribute("data-thread-id")).toBe(
       "t1",
     );
-    expect(box?.querySelector("strong")?.textContent).toBe("plan.md · Plan");
+    expect(box?.querySelector("strong")?.textContent).toBe("plan.md | Plan");
     expect(box?.querySelector("blockquote")?.textContent).toBe("First para.");
     const editor = await page.draftEditor();
     expect(document.activeElement === editor).toBe(true);

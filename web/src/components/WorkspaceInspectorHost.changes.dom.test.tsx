@@ -715,7 +715,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
           "[data-stub=scope] .changes-scope-bar",
         );
         expect(bar?.getAttribute("aria-label")).toBe(
-          "repo \u00b7 Working tree: uncommitted changes \u00b7 2 files (1 untracked)",
+          "repo | Working tree: uncommitted changes | 2 files (1 untracked)",
         );
         // The workspace's repositories: a picker, p and ( ) its keys.
         expect(
@@ -811,7 +811,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
           "[data-stub=scope] .changes-scope-bar",
         );
         expect(bar?.getAttribute("aria-label")).toBe(
-          "repo \u00b7 topic-old vs topic",
+          "repo | topic-old vs topic",
         );
       } finally {
         await shown.unmount();
@@ -1049,7 +1049,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
       try {
         await act(async () => {});
         // Its commit not read yet: by its sha, not SHA^..SHA.
-        expect(label()).toBe("repo \u00b7 commit d2726424");
+        expect(label()).toBe("repo | commit d2726424");
         await act(async () =>
           diffSeen.onViewEntries?.({
             label: "1/1 d2726424 base",
@@ -1057,9 +1057,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
             entries: [{ path: "a.txt", kind: "branch", status: "A" }],
           } as Parameters<NonNullable<typeof diffSeen.onViewEntries>>[0]),
         );
-        expect(label()).toBe(
-          "repo \u00b7 d2726424 base (root commit) \u00b7 1 file",
-        );
+        expect(label()).toBe("repo | d2726424 base (root commit) | 1 file");
       } finally {
         await shown.unmount();
         localStorage.removeItem(PREFS_KEY);

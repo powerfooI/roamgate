@@ -15,7 +15,7 @@ import type { ReviewHead, ReviewSummarySession } from "../../../shared/review";
 import type { GitDiffSummaryMode } from "../gitDiffSummaryStore";
 import type { WorkspaceRepo } from "../reviewModel";
 import {
-  repoLabel,
+  repoFacts,
   scanRepos,
   workspaceRepos,
   worktreeOnly,
@@ -210,7 +210,7 @@ export function changesScopeFacts({
   else if (mode === "working" && untracked)
     facts.push(`${plural(files, "file")} (${untracked} untracked)`);
   else facts.push(plural(files, "file"));
-  return facts.join(" · ");
+  return facts.join(" | ");
 }
 
 /**
@@ -340,7 +340,7 @@ export function changesScopeOptions({
       value: `review:${each.id}`,
       label: each.label,
       detail: each.outdated
-        ? `outdated: its code is gone, its open threads kept · ${each.when}`
+        ? `outdated: its code is gone, its open threads kept | ${each.when}`
         : `opened here ${each.when}`,
     })),
     {
@@ -476,7 +476,7 @@ export function ChangesScopeBar({
       ? ""
       : `${review.files} file${review.files === 1 ? "" : "s"}`
     : changesScopeFacts({ mode, commits, files, untracked });
-  const label = `${name}${elsewhere ? " (from elsewhere)" : ""} · ${review ? review.label : changesScopeChoice(mode, branch, base)}${facts ? ` · ${facts}` : ""}`;
+  const label = `${name}${elsewhere ? " (from elsewhere)" : ""} | ${review ? review.label : changesScopeChoice(mode, branch, base)}${facts ? ` | ${facts}` : ""}`;
   return (
     <div className="changes-scope-bar" title={label} aria-label={label}>
       {elsewhere ? (
@@ -509,8 +509,7 @@ export function ChangesScopeBar({
             options={repos.map((repo) => ({
               value: repo.root,
               label: repo.root.split("/").pop() || repo.root,
-              detail:
-                `${repoLabel(repo).split(" · ").slice(1).join(" · ")} ${repo.root}`.trim(),
+              detail: `${repoFacts(repo)} ${repo.root}`.trim(),
               keywords: [repo.root, repo.branch ?? ""],
             }))}
             onChange={onPickRepo}
@@ -529,7 +528,7 @@ export function ChangesScopeBar({
         </strong>
       )}
       <span className="changes-scope-sep" aria-hidden="true">
-        ·
+        |
       </span>
       <ChangesScopePicker
         value={scopeValue}
@@ -576,7 +575,7 @@ export function rankedRefDetail(ref: RankedRef, now: number): string {
     ref.date ? shownAgo(ref.date * 1000, now) : "",
   ]
     .filter(Boolean)
-    .join(" \u00b7 ");
+    .join(" | ");
 }
 
 /**

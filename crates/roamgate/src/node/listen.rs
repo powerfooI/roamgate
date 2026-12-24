@@ -14,7 +14,7 @@ use roamgate_base::node::{
 };
 use serde_json::json;
 
-/// The title suffix a node's page gets (`Roamgate · Mac`), so its PWA is
+/// The title suffix a node's page gets (`Roamgate - Mac`), so its PWA is
 /// told apart from the home's.
 pub const TITLE_SUFFIX_ENV: &str = "ROAMGATE_NODE_TITLE_SUFFIX";
 

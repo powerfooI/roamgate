@@ -257,7 +257,7 @@ test("a Claude mod's usage reads as one short line", () => {
         { kind: "spend_limit", percent_used: 3 },
       ],
     }),
-  ).toBe("Context 34% · 5-hour 61% · weekly 15% · spend limit 3%");
+  ).toBe("Context 34% | 5-hour 61% | weekly 15% | spend limit 3%");
 });
 
 test("an import offers clauth's accounts not imported yet, and the own agy", () => {

@@ -1,6 +1,6 @@
 //! Opening a request for review (`mr-reviews/open.ts`): its project's
 //! clone (found, or asked for), the project's review worktree and its
-//! "Reviews · project" workspace, the request's review in the review pane
+//! "Reviews / project" workspace, the request's review in the review pane
 //! (it diffs the request's commits from the shared objects, whatever is
 //! checked out), and the checkout of its head, detached, when the setting
 //! says so. Local changes in the worktree are never lost: the user picks
@@ -69,7 +69,7 @@ pub struct MrOpenerDeps {
 /// The label of a project's review workspace.
 pub fn workspace_label(project: &str) -> String {
     format!(
-        "Reviews \u{b7} {}",
+        "Reviews / {}",
         project.rsplit('/').next().unwrap_or(project)
     )
 }

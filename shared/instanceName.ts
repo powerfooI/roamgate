@@ -30,5 +30,5 @@ export function normalizeTitleSuffix(value: unknown): string {
 }
 
 export function instanceDisplayName(suffix: string): string {
-  return suffix ? `Roamgate \u00b7 ${suffix}` : "Roamgate";
+  return suffix ? `Roamgate - ${suffix}` : "Roamgate";
 }

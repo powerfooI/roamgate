@@ -47,13 +47,13 @@ export type MappingSet = {
   remember: boolean;
 };
 
-/** "Just remote 60% · STF 40%", or the one project. */
+/** "Just remote 60%, STF 40%", or the one project. */
 export function allocationLabel(allocations: readonly Allocation[]): string {
   const name = (entry: Allocation) => entry.target?.label ?? "Do not log";
   if (allocations.length === 1) return name(allocations[0]!);
   return allocations
     .map((entry) => `${name(entry)} ${entry.percent}%`)
-    .join(" · ");
+    .join(", ");
 }
 
 /** A provider failure, with the protocol's code (or not_configured). */

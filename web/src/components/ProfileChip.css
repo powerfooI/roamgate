@@ -185,7 +185,7 @@
   padding-bottom: 2px;
 }
 
-/* The chip's words: "Fable 5 · work", "Codex · codex-work" (the agent
+/* The chip's words: "Fable 5 | work", "Codex | codex-work" (the agent
  * named when it is not Claude; on a phone the account alone). The
  * provider, the agent, then the account give way before the model. */
 .profile-chip-account {

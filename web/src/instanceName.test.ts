@@ -371,7 +371,7 @@ describe("instance name document metadata", () => {
           { title_suffix: suffix },
           target as unknown as Document,
         );
-        const expected = suffix ? `Roamgate \u00b7 ${suffix}` : "Roamgate";
+        const expected = suffix ? `Roamgate - ${suffix}` : "Roamgate";
         expect(target.title).toBe(expected);
         expect(target.querySelector("title")?.textContent).toBe(expected);
         for (const name of ["apple-mobile-web-app-title", "application-name"]) {
@@ -396,7 +396,7 @@ describe("instance name document metadata", () => {
         { title_suffix: "Office" },
         browser.document as unknown as Document,
       );
-      expect(browser.document.title).toBe("Roamgate \u00b7 Office");
+      expect(browser.document.title).toBe("Roamgate - Office");
     } finally {
       await browser.happyDOM.close();
     }
@@ -478,7 +478,7 @@ describe("instance name manifest refresh", () => {
 
       expect(target.querySelector('link[rel~="manifest"]')).toBe(manifest);
       expect(manifest?.isConnected).toBe(true);
-      expect(target.title).toBe("Roamgate \u00b7 Office");
+      expect(target.title).toBe("Roamgate - Office");
     } finally {
       await browser.happyDOM.close();
     }
@@ -524,7 +524,7 @@ describe("instance name manifest refresh", () => {
 
       expect(target.querySelector('link[rel~="manifest"]')).toBe(confirmed);
       expect(confirmed?.isConnected).toBe(true);
-      expect(target.title).toBe("Roamgate \u00b7 Saved");
+      expect(target.title).toBe("Roamgate - Saved");
       expect(apply.mock.calls).toEqual([[{ title_suffix: "Saved" }]]);
     } finally {
       await browser.happyDOM.close();

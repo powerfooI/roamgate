@@ -237,7 +237,7 @@ if (
       chip.text?.startsWith("merge after"),
     )!;
     expect(scheduled.text).toMatch(
-      /^merge after 2 days · mergeable (tomorrow|[A-Z][a-z]{2}) \d\d:\d\d$/,
+      /^merge after 2 days, mergeable (tomorrow|[A-Z][a-z]{2}) \d\d:\d\d$/,
     );
     expect(scheduled.title).toContain("from when the label was added");
     expect(chips(3)[0]).toMatchObject({

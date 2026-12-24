@@ -40,7 +40,7 @@ export function companionChipText(
 ): string {
   const doing = PRESENCE[presence];
   return running
-    ? `${doing} · ${running} job${running === 1 ? "" : "s"} running`
+    ? `${doing} | ${running} job${running === 1 ? "" : "s"} running`
     : doing;
 }
 

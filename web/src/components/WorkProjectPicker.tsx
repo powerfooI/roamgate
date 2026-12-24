@@ -65,7 +65,7 @@ function choiceDetail(choice: WorkProjectChoice): string {
     choice.forYou ? `${choice.forYou} for you` : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" | ");
 }
 
 /**
