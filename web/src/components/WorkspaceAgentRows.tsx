@@ -84,7 +84,7 @@ export function nestedAgentPaneIds(
   const titleCounts = new Map<string, number>();
   const titles = panes.map((pane) => {
     const title = nestedAgentTitle(pane, tabLabels.get(pane.tab_id) ?? "").join(
-      " · ",
+      " | ",
     );
     tabCounts.set(pane.tab_id, (tabCounts.get(pane.tab_id) ?? 0) + 1);
     titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
@@ -308,7 +308,7 @@ export function AgentRow({
           ? details
           : [serverLabel, pane.pane_id, tabLabel, pane.cwd]
               .filter(Boolean)
-              .join(" · ")) +
+              .join(" | ")) +
         (inBackground && background
           ? `\n${backgroundTooltip(pane.agent_status, background)}`
           : "") +
@@ -333,14 +333,14 @@ export function AgentRow({
               secondaryTitles.map((label) => (
                 <span key={label} className="muted">
                   {" "}
-                  · {label}
+                  | {label}
                 </span>
               ))
             ) : tabLabel ? (
-              <span className="muted"> · {tabLabel}</span>
+              <span className="muted"> | {tabLabel}</span>
             ) : null}
             {showPaneId ? (
-              <span className="muted"> · {shortId(pane.pane_id)}</span>
+              <span className="muted"> | {shortId(pane.pane_id)}</span>
             ) : null}
           </span>
           {accountWords ? (
@@ -361,7 +361,7 @@ export function AgentRow({
               } agent-row-status`}
             >
               {inBackground
-                ? `${statusWord(pane.agent_status)} · ${background!.running} running`
+                ? `${statusWord(pane.agent_status)} | ${background!.running} running`
                 : pane.agent_status}
             </span>
           ) : null}
@@ -376,9 +376,9 @@ export function AgentRow({
         </div>
         {!nested ? (
           <div className="agent-sub muted">
-            {serverLabel ? `${serverLabel} · ` : ""}
+            {serverLabel ? `${serverLabel} | ` : ""}
             {pane.agent ?? "Agent"}
-            {pane.cwd ? ` · ${basename(pane.cwd)}` : ""}
+            {pane.cwd ? ` | ${basename(pane.cwd)}` : ""}
           </div>
         ) : null}
       </div>
@@ -557,7 +557,7 @@ export function AgentContextMenu({
         <strong title={agentName}>{agentName}</strong>
         <small>
           {state.pane.agent_status}
-          {locationName ? ` · ${locationName}` : ""}
+          {locationName ? ` | ${locationName}` : ""}
         </small>
       </div>
       {groups.map((group) => (

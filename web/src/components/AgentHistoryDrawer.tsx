@@ -3593,8 +3593,8 @@ export function AgentHistoryDrawer({
           ) : null}
           <small className="agent-chat-prompt-hint">
             {promptTyping
-              ? "Write your answer in the message box · Enter sends it"
-              : "↑↓ or j k · 1–9 · Tab · Enter · Esc"}
+              ? "Write your answer in the message box. Enter sends it."
+              : "↑↓ or j k | 1–9 | Tab | Enter | Esc"}
           </small>
           {/* The menu's own keys: moving between questions and choices,
               confirming, cancelling. */}
@@ -4292,7 +4292,7 @@ export function AgentHistoryDrawer({
                     ) : null}
                   </strong>
                   <span title={workspaceLabel}>
-                    {workspaceLabel} · {pane.agent ?? "Agent"} ·{" "}
+                    {workspaceLabel} | {pane.agent ?? "Agent"} |{" "}
                     {shortId(pane.pane_id)}
                   </span>
                 </div>
@@ -4601,10 +4601,10 @@ export function AgentHistoryDrawer({
                       </div>
                       <p>
                         Input {formatOptionalCompact(usage?.input_tokens)}
-                        <span>·</span>
+                        <span>|</span>
                         Cached{" "}
                         {formatOptionalCompact(usage?.cached_input_tokens)}
-                        <span>·</span>
+                        <span>|</span>
                         Output {formatOptionalCompact(usage?.output_tokens)}
                       </p>
                     </section>

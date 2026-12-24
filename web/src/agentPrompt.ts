@@ -317,7 +317,10 @@ export function parseAgentActivity(
     if (match)
       return {
         word: match[1]!,
-        detail: match[2]?.replace(/\s*·\s*esc to interrupt\s*$/i, "").trim(),
+        detail: match[2]
+          ?.replace(/\s*·\s*esc to interrupt\s*$/i, "")
+          .replace(/\s+·\s+/g, " | ")
+          .trim(),
       };
   }
   return null;

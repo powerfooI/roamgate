@@ -1093,7 +1093,7 @@ function taskNotificationBody(
     workspace?.label ? `workspace ${workspace.label}` : null,
     tab?.label ? `tab ${tab.label}` : null,
   ].filter((part): part is string => !!part);
-  return parts.join(" · ");
+  return parts.join(" | ");
 }
 
 let taskNotificationPreferenceVersion = 0;

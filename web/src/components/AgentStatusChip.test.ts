@@ -18,7 +18,7 @@ test("an idle agent with running subagents says so, in its own state", () => {
   );
   expect(html).toContain("<button");
   expect(html).toContain("is-background has-background");
-  expect(html).toContain("Idle · 2 subagents running");
+  expect(html).toContain("Idle | 2 subagents running");
   expect(html).toContain("Subagent: Explore the server");
   expect(html).toContain("Subagent: Read the web side");
   expect(html).toContain("Show the background tasks");
@@ -49,5 +49,5 @@ test("a done turn keeps its colour and adds the count", () => {
     createElement(AgentStatusChip, { status: "done", tasks: [running] }),
   );
   expect(html).toContain("is-done has-background");
-  expect(html).toContain("Done · 1 subagent running");
+  expect(html).toContain("Done | 1 subagent running");
 });

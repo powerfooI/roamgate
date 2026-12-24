@@ -87,7 +87,7 @@ mod tests {
     use super::*;
 
     fn reference() -> Value {
-        json!({"connection_id": "desktop", "path": "/src/gst.worktrees/review", "label": "Reviews \u{b7} gstreamer"})
+        json!({"connection_id": "desktop", "path": "/src/gst.worktrees/review", "label": "Reviews / gstreamer"})
     }
 
     fn tree() -> Value {

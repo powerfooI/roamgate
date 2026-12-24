@@ -495,7 +495,7 @@ export function GitCommitHistory({
         ) : null}
         {page?.shallow ? (
           <div className="git-commit-shallow">
-            Shallow clone · older commits may be unavailable
+            Shallow clone. Older commits may be unavailable.
           </div>
         ) : null}
         {!loading && !error && page?.commits.length === 0 ? (

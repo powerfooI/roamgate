@@ -224,7 +224,7 @@ export function AssistantMessageActivity({
                 <ExternalLink size={12} /> {source.title}
               </span>
               <small>
-                {activityLabels.get(`workspace_${source.kind}`)} &middot; Read{" "}
+                {activityLabels.get(`workspace_${source.kind}`)} | Read{" "}
                 {formatUiDateTime(source.read_at)}
               </small>
             </button>

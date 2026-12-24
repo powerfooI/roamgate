@@ -210,8 +210,8 @@ if (
         "held",
         "file",
       ]);
-      expect(cards[0]!.textContent).toContain("Terminal · claude");
-      expect(cards[1]!.textContent).toContain("File · docs/plan.md");
+      expect(cards[0]!.textContent).toContain("Terminal | claude");
+      expect(cards[1]!.textContent).toContain("File | docs/plan.md");
       // The conversations are shown, not behind a toggle: the sent one,
       // never the held one twice, nor another workspace's.
       const listed = [

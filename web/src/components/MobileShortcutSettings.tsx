@@ -409,7 +409,7 @@ export function MobileShortcutSettings({
                     aria-pressed={selected}
                     title={
                       shortcut
-                        ? `${shortcut.label} · ${option?.label ?? "Unknown key"}`
+                        ? `${shortcut.label} (${option?.label ?? "Unknown key"})`
                         : `Add button to slot ${slotIndex + 1}`
                     }
                     onClick={() =>
@@ -472,7 +472,7 @@ export function MobileShortcutSettings({
                 aria-pressed={selected}
                 title={
                   shortcut
-                    ? `${shortcut.label} · ${option?.label ?? "Unknown key"}`
+                    ? `${shortcut.label} (${option?.label ?? "Unknown key"})`
                     : `Add side button ${slotIndex + 1}`
                 }
                 onClick={() => selectSlot({ area: "side", slotIndex })}

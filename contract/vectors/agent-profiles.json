@@ -379,7 +379,7 @@
               "env": { "ANTHROPIC_MODEL": "team/glm-5p3" }
             }
           ],
-          "result": "team · GLM 5p3"
+          "result": "team / GLM 5p3"
         },
         {
           "fn": "agentProfiles.profileModelLabel",

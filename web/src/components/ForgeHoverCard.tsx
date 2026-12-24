@@ -161,9 +161,9 @@ export function ForgeHoverCard({
                 <dd>
                   {request.approvals.count}
                   {request.approvals.approved === true
-                    ? " · approved"
+                    ? " (approved)"
                     : request.approvals.approved === false
-                      ? " · not approved yet"
+                      ? " (not approved yet)"
                       : ""}
                 </dd>
               </>

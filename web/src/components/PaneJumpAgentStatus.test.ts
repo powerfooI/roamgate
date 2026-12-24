@@ -19,7 +19,7 @@ test("the switcher shows an idle agent with work running as background", () => {
     createElement(PaneJumpStatusLabel, { entry, background: work }),
   );
   expect(label).toContain("badge badge-background pane-jump-agent-status");
-  expect(label).toContain("Idle · 1 running");
+  expect(label).toContain("Idle | 1 running");
   expect(label).toContain("Subagent: Explore");
 });
 

@@ -67,7 +67,7 @@ describe("workspace tab rows", () => {
         }),
       ],
     ).get("w1")?.[0];
-    expect(row?.title).toBe("server · web");
+    expect(row?.title).toBe("server / web");
   });
 
   test("gives a repeated numeric label its own positional number", () => {

@@ -111,9 +111,9 @@ test("a thread's place reads briefly", () => {
       endLine: 5,
       render: { graphic: "diagram 1", element: "queue" },
     }),
-  ).toBe("a.md:3-5 · diagram 1 (queue)");
+  ).toBe("a.md:3-5 | diagram 1 (queue)");
   expect(renderedWhere({ render: { url: "/x.html", quote: "hello" } })).toBe(
-    '/x.html · "hello"',
+    '/x.html | "hello"',
   );
 });
 

@@ -1112,7 +1112,7 @@ function PaneJumpOverlay({
           </strong>
           <span>
             {searching
-              ? `${NEEDS_YOU_QUERY} first: what needs you · Up / Down, Enter`
+              ? `${NEEDS_YOU_QUERY} first: what needs you | Up / Down, Enter`
               : "K to search; Enter or release modifier to switch"}
           </span>
         </div>
@@ -1227,7 +1227,7 @@ function PaneJumpOverlay({
                           positions={paneSearchHighlights(entry).agent}
                         />
                       </span>
-                      {" · "}
+                      {" | "}
                     </>
                   ) : null}
                   <span className="pane-jump-tab" title={entry.tabLabel}>
@@ -1237,7 +1237,7 @@ function PaneJumpOverlay({
                     />
                   </span>
                   <span className="pane-jump-id" title={entry.paneId}>
-                    {" · "}
+                    {" | "}
                     <SearchHighlight
                       text={entry.paneLabel}
                       positions={paneSearchHighlights(entry).paneLabel}
@@ -1245,7 +1245,7 @@ function PaneJumpOverlay({
                   </span>
                   {entry.cwd ? (
                     <span className="pane-jump-cwd" title={entry.cwd}>
-                      {" · "}
+                      {" | "}
                       <SearchHighlight
                         text={entry.cwd}
                         positions={paneSearchHighlights(entry).cwd}
@@ -7047,9 +7047,9 @@ export default function App() {
                     <p>
                       Current {s.updateInfo.current_version}
                       {s.updateInfo.can_auto_update
-                        ? " · ready to update and restart"
+                        ? " | ready to update and restart"
                         : s.updateInfo.reason
-                          ? ` · ${s.updateInfo.reason}`
+                          ? ` | ${s.updateInfo.reason}`
                           : ""}
                     </p>
                     <div className="toast-actions">
@@ -7247,7 +7247,7 @@ export default function App() {
                           </span>
                           {entry.cwd ? (
                             <span className="pane-jump-cwd">
-                              {" · "}
+                              {" | "}
                               <SearchHighlight
                                 text={entry.cwd}
                                 positions={paneSearchHighlights(entry).cwd}

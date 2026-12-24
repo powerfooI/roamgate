@@ -10,7 +10,7 @@ import {
 
 /**
  * The chat header's status: Herdr's, or, once the turn is over while side
- * tasks still run, "Idle · 2 subagents running" in its own colour, which
+ * tasks still run, "Idle | 2 subagents running" in its own colour, which
  * opens the Tasks sheet.
  */
 export function AgentStatusChip({
@@ -32,7 +32,7 @@ export function AgentStatusChip({
         {status}
       </span>
     );
-  const label = `${statusWord(status)} · ${backgroundCountLabel(work)}`;
+  const label = `${statusWord(status)} | ${backgroundCountLabel(work)}`;
   return (
     <button
       type="button"

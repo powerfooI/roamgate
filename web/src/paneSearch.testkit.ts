@@ -80,12 +80,12 @@ const DESKTOP: Row[] = [
   ["w29", "wp-task185", [[`${D}/clients/acme/web-portal-task-185`, "claude"]]],
   [
     "w2A",
-    "Reviews · OpenColorIO",
+    "Reviews / OpenColorIO",
     [[`${D}/misc/OpenColorIO.worktrees/review`, "claude"]],
   ],
   [
     "w2B",
-    "Reviews · system-deps",
+    "Reviews / system-deps",
     [[`${D}/misc/system-deps.worktrees/review`]],
   ],
   ["w2C", "cerbero", [[`${D}/gstreamer/misc/cerbero`]]],
@@ -98,12 +98,12 @@ const DESKTOP: Row[] = [
   ],
   [
     "w2K",
-    "Reviews · gstreamer",
+    "Reviews / gstreamer",
     [[`${D}/gstreamer/gstreamer.worktrees/review`, "claude"]],
   ],
   [
     "w2M",
-    "Reviews · web-portal",
+    "Reviews / web-portal",
     [[`${D}/clients/acme/web-portal.worktrees/review`]],
   ],
   [
@@ -180,7 +180,7 @@ const DESKTOP: Row[] = [
   ["w39", "roamgate-dictation", [[`${D}/misc/roamgate-dictation`, "claude"]]],
   [
     "w3A",
-    "Reviews · gst-plugins-rs",
+    "Reviews / gst-plugins-rs",
     [[`${D}/gstreamer/gst-plugins-rs.worktrees/review`]],
   ],
 ];

@@ -319,9 +319,9 @@ export function TabBar({
                   {agentSummary ? (
                     <span
                       className="tabbar-agent-marker"
-                      title={`${agentSummary.primaryAgent} · ${agentSummary.status}${
+                      title={`${agentSummary.primaryAgent} | ${agentSummary.status}${
                         agentSummary.additionalAgents > 0
-                          ? ` · ${agentSummary.additionalAgents} more agent${
+                          ? ` | ${agentSummary.additionalAgents} more agent${
                               agentSummary.additionalAgents === 1 ? "" : "s"
                             }`
                           : ""

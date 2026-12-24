@@ -610,7 +610,7 @@ const MERGE_FROM = {
 
 /**
  * A merge scheduled by a label and a bot merging it (section 15), as
- * chips: "merge after 2 days · mergeable Thu 14:00", "queued to merge by
+ * chips: "merge after 2 days, mergeable Thu 14:00", "queued to merge by
  * marge-bot", "marge-bot could not merge".
  */
 export function mergeChips(
@@ -642,7 +642,7 @@ export function mergeChips(
     });
   if (after)
     chips.push({
-      label: `merge after ${after.delay} · mergeable ${after.ready ? "now" : mrMergeTime(after.at, now)}`,
+      label: `merge after ${after.delay}, mergeable ${after.ready ? "now" : mrMergeTime(after.at, now)}`,
       tone: after.ready ? "good" : "wait",
       changed: false,
       title: `Label "${after.label}": ${after.delay} from when ${MERGE_FROM[after.from]} (${formatUiDateTime(after.since)}), mergeable ${formatUiDateTime(after.at)}`,
@@ -914,7 +914,7 @@ function MrRowBody({
       ) : (
         <span className="mr-reviews-row-meta">
           <PipelineDot status={entry.pipeline} />
-          {entry.project} · {entry.author} · {relative(entry.updatedAt)}
+          {entry.project} | {entry.author} | {relative(entry.updatedAt)}
         </span>
       )}
       {entry.section === "suggested" && entry.reason ? (
@@ -1055,9 +1055,9 @@ function MrDenseRow({
         <small className="mr-reviews-dense-meta">
           <PipelineDot status={entry.pipeline} />
           {entry.project}
-          {entry.branch ? ` · ${entry.branch.workspaceLabel}` : ""} ·{" "}
+          {entry.branch ? ` | ${entry.branch.workspaceLabel}` : ""} |{" "}
           {relative(entry.updatedAt)}
-          {entry.override?.link ? " · link (gx)" : ""}
+          {entry.override?.link ? " | link (gx)" : ""}
         </small>
         {unread ? (
           <em className="mr-reviews-unread" title="Since you last looked">
@@ -1446,7 +1446,7 @@ function MrDetail({
                         <House size={13} /> {link.label || link.workspaceId}
                       </button>{" "}
                       <small>
-                        {link.connectionLabel} ·{" "}
+                        {link.connectionLabel} |{" "}
                         {link.why
                           .map((each) =>
                             each === "branch"
@@ -1556,7 +1556,7 @@ function MrBranchDetail({
                 <House size={13} /> {branch.workspaceLabel}
               </button>{" "}
               <small>
-                {branch.connectionLabel} · {branch.path}
+                {branch.connectionLabel} | {branch.path}
               </small>
             </dd>
           </div>
@@ -4770,7 +4770,7 @@ export function MrReviewsPanel({
               </div>
               {!mobile && !emptyInbox ? (
                 <p className="assistant-hint mr-reviews-keys">
-                  j/k Navigate · Enter Open · / Search · ? All shortcuts
+                  j/k Navigate | Enter Open | / Search | ? All shortcuts
                 </p>
               ) : null}
               {toast}

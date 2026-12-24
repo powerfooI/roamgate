@@ -45,8 +45,8 @@ function describe(state: State): string {
     state.sessions === 1 ? "1 session" : `${state.sessions} sessions`;
   if (state.installed && state.enabled)
     return state.from_roamgate
-      ? `Installed · ${sessions} connected`
-      : `Installed from another folder · ${sessions} connected`;
+      ? `Installed | ${sessions} connected`
+      : `Installed from another folder | ${sessions} connected`;
   if (state.installed) return "Installed, turned off in Claude Code";
   if (!state.available) return state.reason ?? "Unavailable on this host";
   return `Not installed (Claude Code ${state.claude_version ?? "?"})`;

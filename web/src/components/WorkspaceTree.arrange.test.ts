@@ -356,7 +356,7 @@ if (process.env.ROAMGATE_ARRANGE_TREE_DOM_TEST !== "1") {
       )!;
       // The desktop agent idle while its workflow runs counts apart.
       expect(summary.getAttribute("aria-label")).toBe(
-        "1 working · 1 idle, running in the background · 1 waiting on you (1 asking) · 2 subagents running",
+        "1 working | 1 idle, running in the background | 1 waiting on you (1 asking) | 2 subagents running",
       );
       expect(summary.querySelector(".is-background")?.textContent).toBe("1");
       expect(
@@ -364,7 +364,7 @@ if (process.env.ROAMGATE_ARRANGE_TREE_DOM_TEST !== "1") {
           .querySelector(".workspace-tree-summary")
           ?.getAttribute("aria-label"),
       ).toBe(
-        "1 idle, running in the background · 1 waiting on you (1 asking) · 1 subagent running",
+        "1 idle, running in the background | 1 waiting on you (1 asking) | 1 subagent running",
       );
 
       // An idle agent whose command still runs: its row's dot, its own row
@@ -385,7 +385,7 @@ if (process.env.ROAMGATE_ARRANGE_TREE_DOM_TEST !== "1") {
         notesAgent.querySelector(".agent-status-icon-dot")?.className,
       ).toContain("is-background");
       expect(notesAgent.querySelector(".agent-row-status")?.textContent).toBe(
-        "Idle · 1 running",
+        "Idle | 1 running",
       );
       expect(notesAgent.getAttribute("title")).toContain(
         "Idle, 1 background command running:\nCommand: bun test",
@@ -393,7 +393,7 @@ if (process.env.ROAMGATE_ARRANGE_TREE_DOM_TEST !== "1") {
 
       // The subagents line: the running subagent and the idle teammate.
       const line = container.querySelector<HTMLElement>(".agent-task-line")!;
-      expect(line.textContent).toContain("2 subagents · 1 running");
+      expect(line.textContent).toContain("2 subagents | 1 running");
       expect(line.textContent).toContain("1 done");
       expect(container.querySelector(".agent-task-row")).toBeNull();
       await act(async () => line.click());

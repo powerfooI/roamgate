@@ -706,7 +706,7 @@ export function FileThread({
             <div className="chat-thread-count">
               {[placeNote, where, moment ? `paused at ${moment}` : ""]
                 .filter(Boolean)
-                .join(" · ")}
+                .join(" | ")}
             </div>
           ) : null}
           {snapshot ? (
@@ -1020,7 +1020,7 @@ export function detachedPlace(
     ?.replace(/\s+/g, " ")
     .trim();
   const quoted = words
-    ? ` · "${words.length > 60 ? `${words.slice(0, 60)}...` : words}"`
+    ? ` | "${words.length > 60 ? `${words.slice(0, 60)}...` : words}"`
     : "";
   return `Outdated: was on ${lines}${quoted}`;
 }

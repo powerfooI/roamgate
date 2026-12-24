@@ -170,7 +170,9 @@ describe("what a narrow row shows", () => {
   });
 });
 
-test("a review workspace under its Reviews group shows its project, not a dot", () => {
+test("a review workspace under its Reviews group shows only the project name", () => {
+  expect(shortWorkspaceName("Reviews / app", "Reviews")).toBe("app");
+  // Workspaces created by earlier versions can still have the old label.
   expect(shortWorkspaceName("Reviews · OpenColorIO", "Reviews")).toBe(
     "OpenColorIO",
   );

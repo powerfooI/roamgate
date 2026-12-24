@@ -1,7 +1,7 @@
 # Roamgate Features
 
 A Web/PWA client for a running [Herdr](https://herdr.dev) server.
-[Install](./docs/DEPLOYMENT.md) · [Tutorial](./docs/TUTORIAL.md) ·
+[Install](./docs/DEPLOYMENT.md) | [Tutorial](./docs/TUTORIAL.md) |
 [Keyboard shortcuts](#keyboard-shortcuts)
 
 ## Workspace, Tab, and Pane Navigation
@@ -207,7 +207,7 @@ to return to the current tab, even after switching tabs with the inspector open.
   - **Files**: the file shown, its Back and Forward, name (its path in the
     tooltip) and actions, as icons with tooltips (URL a globe, Point a
     crosshair, Scripts a code mark lit while they run); its comments are one
-    control ("2 open · 5", "2/5 open" once on one, "All resolved"), with the
+    control ("2 open of 5", "2/5 open" once on one, "All resolved"), with the
     unresolved arrows and "only those" beside the count. The row is never
     wider than its room: the name gives way first, then the least used
     actions go behind a ⋮ button at the row's end, measured as the row is
@@ -640,7 +640,7 @@ Inspector state is scoped to each checkout; see
   coordinator…**, or deleting the group, asks whether to close its workspace
   or keep it as a workspace of its own.
 - Under a Claude agent in the **Nested** layout, a collapsed line such as
-  "3 subagents · 1 running" opens onto its running subagents and workflows,
+  "3 subagents | 1 running" opens onto its running subagents and workflows,
   its teammates (idle ones stay: a message wakes them), and failures you have
   not opened yet, each with its live elapsed time. Finished subagents leave
   the list for the **Tasks** sheet, which keeps them all, as it keeps
@@ -652,7 +652,7 @@ Inspector state is scoped to each checkout; see
   workflows, background commands or monitors still run shows a hollow,
   breathing dot instead of the idle one, in the Workspaces list (its row,
   its workspace's dot and hover card, which lists what runs), the pane
-  switcher and Find workspace, with "idle · 2 running" as its status. An
+  switcher and Find workspace, with "idle | 2 running" as its status. An
   idle teammate waiting for a message does not count. This comes from the
   tasks the list already reads; Herdr's own status is unchanged.
 - In agent chats (and Ranger's), GitLab merge requests and GitHub pull
@@ -689,7 +689,7 @@ Inspector state is scoped to each checkout; see
   through its tools or `roamgate-review` in a shell, shows as its own tool
   row even in a collapsed block: the call's `description` (the short words
   the agent gave it), else where it went and the first words ("Replied on
-  Work: Inspector header bar · Right: splitting...", "Moved "Kokoro
+  Work: Inspector header bar - Right: splitting...", "Moved "Kokoro
   voices" to Verify"); opened, the row shows the words written, and its
   link opens the thread's review where it lives, or the item on the Work
   board. Agents are told not to repeat these in the chat, and the voice
@@ -1221,7 +1221,7 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   history: the terminal's Claude exits and resumes the same session, a
   conversation restarts its process. A Claude chat's header has one
   chip beside its status for all of it: the model and the account
-  ("Fable 5 · work"; the agent named only when it is not Claude, "Codex ·
+  ("Fable 5 | work"; the agent named only when it is not Claude, "Codex |
   codex-work"), and a small ⇄ when the launch profile is not Claude as
   installed (Proxy). Its title has the agent, the whole model id, the
   account and how it was launched; its menu, Running now, usage and every
@@ -1234,9 +1234,9 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   its background work), its subagents and its account's gauge with the
   5-hour use ("34%", coloured as in the menu, the account named in the
   menu's **Running now**); the model heads its **⋯** menu, with search,
-  the session's Work items, Add to Work, Suspend and Refresh. When a session hits a usage limit
-  ("You've hit your 5-hour limit · resets 5:20pm"), the pane shows
-  **Limit · 5:20 PM** (in local time) with **Use <profile>**; its menu
+  the session's Work items, Add to Work, Suspend and Refresh. When a session
+  hits a usage limit, the pane shows the local reset time, for example
+  **Limit | 5:20 PM**, with **Use <profile>**. Its menu
   also has **Retry** (sends `continue` on the same profile, for a limit
   that is over or an account that changed) and **Continue with** each
   profile. The notice goes once a later turn succeeds, after a retry, or
@@ -1285,11 +1285,11 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
 profiles](docs/DEPLOYMENT.md#agent-profiles) and [Account
 profiles](docs/DEPLOYMENT.md#account-profiles).
   With Roamgate's Claude Code mod the chip's title and menu also show the
-  session's context and plan usage ("Context 34% · 5-hour 61% · weekly
+  session's context and plan usage ("Context 34% | 5-hour 61% | weekly
   15%").
   **Resume after a usage limit**: a Claude session that stopped on a usage
   limit (5-hour or weekly; terminal or conversation mode, asleep or not,
-  on any connection) shows **Paused · 1:41 AM** in its pane's toolbar, on
+  on any connection) shows **Paused | 1:41 AM** in its pane's toolbar, on
   its row in the agents lists and in the phone's tab sheet ("Paused by the
   usage limit, resumes at 1:41 AM"), and at the end of its chat. A minute
   after the limit resets, Roamgate sends it a message (by default: continue
@@ -1408,7 +1408,7 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   leaves the list once it ends.
   Once the turn has ended while some of them still run (subagents, running
   teammates, workflows, background commands, monitors), the chat's status
-  reads **Idle · 2 subagents running** in its own colour instead of a bare
+  reads **Idle | 2 subagents running** in its own colour instead of a bare
   Idle, with what runs in its tooltip; clicking it opens the list. An idle
   teammate waiting for a message does not count. Herdr's own status is left
   as it is.
@@ -1730,7 +1730,7 @@ again, and comments follow their code or show as outdated.
   until you reopen it. Unsent text, and text whose save failed, stays in this
   browser through reloads and connection switches. `t` hides every comment until you show them again, click a
   marked line, or the agent answers; each review opens with them shown.
-  **Conversations** (`T`, `:conversations`, or the `N open · M` chip at the
+  **Conversations** (`T`, `:conversations`, or the `N open of M` chip at the
   head's right end) opens a panel on the right listing every thread of the
   review, in any commit and resolved ones too, open ones first and then
   the latest message, and goes to the one you pick; a thread whose commit
@@ -2401,7 +2401,7 @@ The list is in your order: drag a request by its grip, or select it and
 use its up and down buttons (on a phone) or `J`/`K`, within its section.
 **Scheduled merges and merge bots** show on your own requests. A label
 that schedules the merge after a delay ("Merge after: 2 days",
-"merge-after: 1 week", "merge after 3d") gives a chip "merge after 2 days ·
+"merge-after: 1 week", "merge after 3d") gives a chip "merge after 2 days,
 mergeable Thu 14:00", counted from when the label was added (else the last
 approval, else the last update; the chip's tooltip and the details say
 which): the request waits on time in **Waiting**, then goes to Needs you
@@ -2535,7 +2535,7 @@ height, `zz` centers in its column; the add box, search and filters span the
 top, the efforts' cards too. Narrow panes and phones keep the one list.
 
 Opening a request gives each project one review worktree,
-`<your clone>.worktrees/review`, shown as a **Reviews · project**
+`<your clone>.worktrees/review`, shown as a **Reviews / project**
 workspace, and opens the request's review there, GitLab merge requests and
 GitHub pull requests alike, in that workspace's Changes. The worktree checks out the request's head,
 detached, at once or only when you browse its files (`gf`, Open in Files;
@@ -3077,7 +3077,7 @@ dictation, read-aloud and the server's voices.
   app lists what it installed. A job for a phone that is away waits for
   it 30 minutes. See [phone jobs](docs/ARCHITECTURE.md#phone-jobs).
 - **Preferences > Instance > Title suffix** names each server (for example
-  `Roamgate · Home`); see [instance naming](docs/DEPLOYMENT.md#pwa-instance-names).
+  `Roamgate - Home`); see [instance naming](docs/DEPLOYMENT.md#pwa-instance-names).
 
 ## History and backup
 

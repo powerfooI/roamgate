@@ -289,7 +289,7 @@ fn roamgate_summary(tool: &str, args: &Obj, context: &ToolSummaryContext) -> Opt
         "review_reply" => {
             if let Some(thread) = thread_label(non_empty(args.get("comment_id")), context) {
                 let tail = text
-                    .map(|t| format!(" · {}", start60(t)))
+                    .map(|t| format!(" - {}", start60(t)))
                     .unwrap_or_default();
                 return Some(format!("Replied on \"{thread}\"{tail}"));
             }
@@ -1322,7 +1322,7 @@ pub fn tool_call_summary(
         let label = tool_display_name(name);
         return clip(
             &match line.filter(|l| !l.is_empty()) {
-                Some(line) => format!("{label} · {line}"),
+                Some(line) => format!("{label} - {line}"),
                 None => label,
             },
             limit,

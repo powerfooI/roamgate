@@ -165,7 +165,7 @@ function agentName(pane: Pane) {
     shortId(pane.pane_id),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" | ");
 }
 
 function pathLeaf(path: string) {
@@ -1102,7 +1102,7 @@ export function CommandCombobox({
         ),
       ]
         .filter(Boolean)
-        .join(" · "),
+        .join(" | "),
       keywords: [
         "switch agent",
         "open agent",
@@ -1212,7 +1212,7 @@ export function CommandCombobox({
         key: `mr-review-${entry.key}`,
         icon: <GitPullRequest size={15} />,
         title: `${forgeRefLabel(entry, true)} ${entry.title}`,
-        detail: `Review · ${entry.project} · ${entry.author}`,
+        detail: `Review | ${entry.project} | ${entry.author}`,
         keywords: [
           String(entry.number),
           `!${entry.number}`,

@@ -400,7 +400,7 @@ export function HoursView({
           ) : null}
           {questions.length ? (
             <span className="hours-chip is-yellow">
-              {questions.length} question{questions.length > 1 ? "s" : ""} ·{" "}
+              {questions.length} question{questions.length > 1 ? "s" : ""} |{" "}
               {formatMinutes(questionMinutes)}
             </span>
           ) : null}
@@ -813,13 +813,13 @@ function ProjectList({
                 {line.target && line.task_type ? (
                   <span className="hours-muted">
                     {" "}
-                    · {taskLabel(line.task_type)}
+                    | {taskLabel(line.task_type)}
                   </span>
                 ) : null}
                 {!line.target && questions ? (
                   <span className="hours-muted">
                     {" "}
-                    · {plural(questions, "question")}
+                    | {plural(questions, "question")}
                   </span>
                 ) : null}
               </span>
@@ -847,7 +847,7 @@ function ProjectList({
                   <strong>Not logged</strong>
                   <span className="hours-muted">
                     {" "}
-                    · {plural(skipped.length, "block")}, not reported
+                    | {plural(skipped.length, "block")}, not reported
                   </span>
                 </span>
                 <span className="hours-line-time" />
@@ -975,7 +975,7 @@ function Strip({
                 <span
                   key={`${segment.start}-${segment.kind}-${key}`}
                   className={`hours-seg is-${segment.kind}`}
-                  title={`${clockOf(segment.start)} to ${clockOf(segment.end)} · ${segment.label ?? segment.subject ?? segment.kind}${segment.note ? ` (${segment.note})` : ""}`}
+                  title={`${clockOf(segment.start)} to ${clockOf(segment.end)} | ${segment.label ?? segment.subject ?? segment.kind}${segment.note ? ` (${segment.note})` : ""}`}
                   style={{
                     left: `${place.left}%`,
                     width: `${place.width}%`,
@@ -994,7 +994,7 @@ function Strip({
               <span
                 key={block.id}
                 className={`hours-blk is-${block.status}`}
-                title={`${clockOf(block.start)} to ${clockOf(block.end)} · ${block.target?.label ?? BLOCK_STATUS_LABELS[block.status]}`}
+                title={`${clockOf(block.start)} to ${clockOf(block.end)} | ${block.target?.label ?? BLOCK_STATUS_LABELS[block.status]}`}
                 style={{
                   left: `${place.left}%`,
                   width: `${place.width}%`,
@@ -1047,7 +1047,7 @@ function QuestionCard({
       <div className="hours-question-head">
         <strong>{block.question?.prompt ?? "Where does this time go?"}</strong>
         <span className="hours-muted">
-          {clockOf(block.start)} to {clockOf(block.end)} ·{" "}
+          {clockOf(block.start)} to {clockOf(block.end)} |{" "}
           {formatMinutes(block.minutes)}
         </span>
       </div>
@@ -1280,10 +1280,10 @@ function BlockCard({
         <div className="hours-block-target">
           <strong>{block.target?.label ?? "Not logged"}</strong>
           {block.task_type ? (
-            <span className="hours-muted"> · {block.task_type}</span>
+            <span className="hours-muted"> | {block.task_type}</span>
           ) : null}
           {block.subject ? (
-            <span className="hours-muted"> · {block.subject}</span>
+            <span className="hours-muted"> | {block.subject}</span>
           ) : null}
         </div>
         {block.description ? (
@@ -1757,8 +1757,8 @@ function SubmitDialog({
                 : "Submit?"}
             </h3>
             <p className="hours-muted">
-              {shortDate(date)} · {count} change{count === 1 ? "" : "s"} ·{" "}
-              {formatMinutes(preview.total_minutes)} reported · nothing written
+              {shortDate(date)} | {count} change{count === 1 ? "" : "s"} |{" "}
+              {formatMinutes(preview.total_minutes)} reported. Nothing written
               yet
             </p>
             {(() => {
@@ -1882,7 +1882,7 @@ function SubmitDialog({
                     {entry.ok ? "written" : "failed"}
                   </span>{" "}
                   {entry.block_id ?? ""}
-                  {entry.error ? ` · ${entry.error}` : ""}
+                  {entry.error ? ` | ${entry.error}` : ""}
                 </li>
               ))}
             </ul>

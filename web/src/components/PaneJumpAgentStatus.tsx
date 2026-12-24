@@ -61,7 +61,7 @@ export function PaneJumpStatusDot({
   );
 }
 
-/** "idle", or "idle · 2 running" with what runs in its tooltip. */
+/** "idle", or "idle | 2 running" with what runs in its tooltip. */
 export function PaneJumpStatusLabel({
   entry,
   background,
@@ -87,7 +87,7 @@ export function PaneJumpStatusLabel({
       } pane-jump-agent-status`}
       title={backgroundTooltip(entry.agentStatus, background)}
     >
-      {`${statusWord(entry.agentStatus)} · ${background.running} running`}
+      {`${statusWord(entry.agentStatus)} | ${background.running} running`}
     </span>
   );
 }

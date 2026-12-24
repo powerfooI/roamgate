@@ -782,7 +782,7 @@ export function diffViewThreads(
 export function listedWhere(thread: ReviewThread): string | undefined {
   if (!thread.anchor.path) return undefined;
   const where = renderedWhere(thread.anchor);
-  return thread.anchor.outdated ? `${where} · outdated` : where;
+  return thread.anchor.outdated ? `${where} | outdated` : where;
 }
 
 /**
@@ -1137,7 +1137,7 @@ const DiffFileSection = memo(function DiffFileSection({
     section.collapsed && section.autoCollapse ? "auto-collapsed" : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" | ");
 
   return (
     <article
@@ -2835,7 +2835,7 @@ function DiffContentViewInner({
       ? {
           x: pendingAnnotation.x,
           y: pendingAnnotation.y,
-          title: `${pendingAnnotation.path} · ${diffReviewLineLabel(pendingAnnotation)}`,
+          title: `${pendingAnnotation.path} | ${diffReviewLineLabel(pendingAnnotation)}`,
           quote: pendingAnnotation.quote,
         }
       : null;
@@ -6576,7 +6576,7 @@ function DiffContentViewInner({
               <Columns2 size={13} aria-hidden="true" />
               <span className="diff-head-word">
                 {viewMode === "split" ? "Split" : "Unified"}
-                {desktopWrap ? " · Wrap" : ""}
+                {desktopWrap ? " | Wrap" : ""}
               </span>
               <ChevronDown size={12} />
             </>

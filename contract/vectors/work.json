@@ -1895,7 +1895,7 @@
         },
         {
           "fn": "work.workWorkspaceTag",
-          "args": ["Reviews · OpenColorIO"],
+          "args": ["Reviews / OpenColorIO"],
           "result": "ws:reviews-opencolorio"
         },
         {

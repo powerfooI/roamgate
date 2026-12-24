@@ -1202,7 +1202,7 @@
   }
 }
 
-/* A phone's narrow chat header: the status chip says "Idle · 1 bg", the
+/* A phone's narrow chat header: the status chip says "Idle | 1 bg", the
    mode line gives way, and the session's title keeps some room. */
 @media (max-width: 640px) {
   .agent-chat-title {

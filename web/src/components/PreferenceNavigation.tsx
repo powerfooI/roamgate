@@ -138,7 +138,7 @@ export type ConfigurationSection = (typeof sections)[number]["name"];
 
 const options = sections.map(({ name, group }) => ({
   value: name,
-  label: group === "Ranger" ? `Ranger · ${name}` : name,
+  label: group === "Ranger" ? `Ranger / ${name}` : name,
 }));
 
 // Fuzzy matching across an entire category's keywords makes even short

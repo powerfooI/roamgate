@@ -81,7 +81,7 @@ function stepMetricText(steps: AgentSessionTrajectoryStep[]) {
       : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" | ");
 }
 
 function meaningfulMessage(step: AgentSessionTrajectoryStep) {
@@ -165,7 +165,7 @@ export function AgentSessionPreviewDialog({
             <div>
               <h3>Session Inspector</h3>
               <span>
-                {workspaceLabel} · {pane.agent ?? "Agent"} ·{" "}
+                {workspaceLabel} | {pane.agent ?? "Agent"} |{" "}
                 {shortId(pane.pane_id)}
               </span>
             </div>
@@ -195,11 +195,11 @@ export function AgentSessionPreviewDialog({
               </div>
               <p>
                 Input {formatOptionalCompact(usage?.input_tokens)}
-                <span>·</span>
+                <span>|</span>
                 Cached {formatOptionalCompact(usage?.cached_input_tokens)}
-                <span>·</span>
+                <span>|</span>
                 Output {formatOptionalCompact(usage?.output_tokens)}
-                <span>·</span>
+                <span>|</span>
                 Reasoning{" "}
                 {formatOptionalCompact(usage?.reasoning_output_tokens)}
               </p>
@@ -210,7 +210,7 @@ export function AgentSessionPreviewDialog({
                 <code title={summary.path}>{summary.path}</code>
               </div>
               <span>
-                {formatCount(summary.stats.records)} records ·{" "}
+                {formatCount(summary.stats.records)} records |{" "}
                 {formatBytes(summary.file?.size)}
               </span>
               <button

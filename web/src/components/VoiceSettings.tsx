@@ -239,10 +239,10 @@ export function VoiceSettings() {
                   : stock
                     ? [nativeLanguageName(stock.native), stock.description]
                         .filter(Boolean)
-                        .join(" · ")
+                        .join(" | ")
                     : "Built in, every language"}
-                {reading ? " · reads replies" : ""}
-                {languages.length ? ` · reads ${languages.join(", ")}` : ""}
+                {reading ? " | reads replies" : ""}
+                {languages.length ? ` | reads ${languages.join(", ")}` : ""}
               </span>
             </>
           )}

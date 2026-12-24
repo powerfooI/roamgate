@@ -68,7 +68,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
             },
           ]);
           expect(review.repoChooser()).toEqual({
-            choices: ["app · fix, 2 ahead", "lib · main, uncommitted"],
+            choices: ["app | fix, 2 ahead", "lib | main, uncommitted"],
             value: "/w/app",
           });
           expect(review.text()).toContain(
@@ -93,9 +93,9 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
             hostCallbacks: true,
           });
           expect(review.repoChooser()?.choices).toEqual([
-            "a · uncommitted",
-            "m · 3 ahead",
-            "z · 1 ahead",
+            "a | uncommitted",
+            "m | 3 ahead",
+            "z | 1 ahead",
           ]);
           await review.press(")");
           await review.press("(");

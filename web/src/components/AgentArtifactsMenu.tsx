@@ -86,7 +86,7 @@ export function AgentArtifactsMenu({
                   <small>
                     {artifact.version ? `v${artifact.version}` : "New"}
                     {artifact.published_at
-                      ? ` · ${formatUiDateTime(artifact.published_at)}`
+                      ? ` | ${formatUiDateTime(artifact.published_at)}`
                       : ""}
                   </small>
                 </a>

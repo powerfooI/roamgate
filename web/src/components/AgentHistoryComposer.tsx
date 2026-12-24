@@ -1029,7 +1029,7 @@ export function AgentHistoryComposer({
               <Terminal size={13} aria-hidden="true" />
               <strong>Shell</strong>
               <span className="agent-history-composer-shell-where">
-                <span aria-hidden="true">{" \u00b7 "}</span>
+                <span aria-hidden="true">{" | "}</span>
                 runs on {shellHost}
                 {shellCwd ? (
                   <>

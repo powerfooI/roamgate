@@ -231,7 +231,7 @@ function roamgateSummary(
     case "review_reply": {
       const thread = threadLabel(nonEmptyString(args.comment_id), context);
       if (thread)
-        return `Replied on "${thread}"${text ? ` · ${start(text)}` : ""}`;
+        return `Replied on "${thread}"${text ? ` - ${start(text)}` : ""}`;
       return text ? `Replied: ${start(text)}` : "Replied on a thread";
     }
     case "review_add": {
@@ -1147,7 +1147,7 @@ export function toolCallSummary(
   const line = described ? firstLine(described) : keyArgument(parsed);
   if (mcp) {
     const label = toolDisplayName(name);
-    return clip(line ? `${label} · ${line}` : label, limit);
+    return clip(line ? `${label} - ${line}` : label, limit);
   }
   return clip(line ?? firstLine(JSON.stringify(parsed)), limit);
 }

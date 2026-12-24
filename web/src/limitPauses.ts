@@ -145,7 +145,7 @@ export function pauseTime(at: number, now = Date.now()): string {
 }
 
 /**
- * What a pause is said as: `short` for a chip ("Paused · 1:41 AM"),
+ * What a pause is said as: `short` for a chip ("Paused | 1:41 AM"),
  * `text` for a sentence ("Paused by the usage limit, resumes at 1:41
  * AM"), `status` for a menu's header line ("Resumes at 1:41 AM"),
  * `detail` for its title (which limit, when it resets).
@@ -162,7 +162,7 @@ export function limitPauseWords(
   switch (pause.state) {
     case "scheduled":
       return {
-        short: `Paused · ${resumes}`,
+        short: `Paused | ${resumes}`,
         text: `Paused by the usage limit, resumes at ${resumes}`,
         status: `Resumes at ${resumes}`,
         detail,
@@ -176,14 +176,14 @@ export function limitPauseWords(
       };
     case "skipped":
       return {
-        short: "Paused · not resumed",
+        short: "Paused | not resumed",
         text: "Paused by the usage limit; it will not be resumed",
         status: "Will not be resumed",
         detail,
       };
     case "off":
       return {
-        short: `Paused · ${resets}`,
+        short: `Paused | ${resets}`,
         text: `Paused by the usage limit until ${resets}; resuming is off in Preferences`,
         status: "Resuming is off in Preferences",
         detail,
@@ -211,7 +211,7 @@ export function limitPauseWords(
     default:
       return {
         short:
-          pause.resets_at > now ? `Paused · ${resets}` : "Paused · limit reset",
+          pause.resets_at > now ? `Paused | ${resets}` : "Paused | limit reset",
         text:
           pause.resets_at > now
             ? `Paused by the usage limit until ${resets}`

@@ -23091,7 +23091,7 @@
               "tool_name": "mcp__roamgate__review_reply",
               "source_call_id": "t3",
               "text": "{\n  \"comment_id\": \"3bad5213\",\n  \"text\": \"Yes, it does.\"\n}",
-              "summary": "Replied on \"the holder keeps the session\" · Yes, it does.",
+              "summary": "Replied on \"the holder keeps the session\" - Yes, it does.",
               "sent_at": "1970-01-01T00:00:01.005Z",
               "roamgate_write": { "action": "reply", "text": "Yes, it does." },
               "id": "1d003b9bd2479b42e504657d:0"
@@ -23160,7 +23160,7 @@
                   "tool_name": "mcp__roamgate__review_reply",
                   "source_call_id": "t3",
                   "text": "{\n  \"comment_id\": \"3bad5213\",\n  \"text\": \"Yes, it does.\"\n}",
-                  "summary": "Replied on \"the holder keeps the session\" · Yes, it does.",
+                  "summary": "Replied on \"the holder keeps the session\" - Yes, it does.",
                   "sent_at": "1970-01-01T00:00:01.005Z",
                   "roamgate_write": {
                     "action": "reply",
@@ -23238,7 +23238,7 @@
                 "tool_name": "mcp__roamgate__review_reply",
                 "source_call_id": "t3",
                 "text": "",
-                "summary": "Replied on \"the holder keeps the session\" · Yes, it does.",
+                "summary": "Replied on \"the holder keeps the session\" - Yes, it does.",
                 "sent_at": "1970-01-01T00:00:01.005Z",
                 "roamgate_write": {
                   "action": "reply",

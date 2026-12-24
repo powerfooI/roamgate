@@ -192,7 +192,7 @@ if (
     const { setVoiceFronting } = await import("../voiceFrontFlag");
     setVoiceFronting(true);
     expect(companionChipText("listening", 0)).toBe("listening");
-    expect(companionChipText("waiting", 2)).toBe("on a call · 2 jobs running");
+    expect(companionChipText("waiting", 2)).toBe("on a call | 2 jobs running");
     await act(async () => {
       companion.setCompanionPresence("speaking");
       companion.logCompanion({

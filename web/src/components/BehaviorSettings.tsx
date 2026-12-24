@@ -36,8 +36,8 @@ export function BehaviorSettings() {
         ? "Blocked by browser permissions"
         : s.taskNotificationsEnabled
           ? s.taskNotificationTransport === "push"
-            ? "On · Background push"
-            : "On · Active page only"
+            ? "On | Background push"
+            : "On | Active page only"
           : "Off";
 
   return (

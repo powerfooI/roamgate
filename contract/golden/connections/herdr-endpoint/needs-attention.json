@@ -4,7 +4,7 @@
   "at": 1767225600000,
   "kind": "blocked",
   "title": "Claude needs you",
-  "body": "claude · w1 · w1:t1",
+  "body": "claude | w1 | w1:t1",
   "tag": "[\"roamgate-task\",\"legacy-default\",1,\"p1\"]",
   "group": "w1"
 }

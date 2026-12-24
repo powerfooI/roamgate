@@ -169,7 +169,7 @@ if (
         const ids = review.threadsPanel()?.ids ?? [];
         for (const each of added5) expect(ids).toContain(each.id);
         expect(ids).toHaveLength(8);
-        expect(review.threadsChip()).toBe("8 open · 9");
+        expect(review.threadsChip()).toBe("8 open of 9");
         await review.unmount();
       });
 
@@ -178,7 +178,7 @@ if (
           files: [added("a.ts", 12)],
           threads: four(),
         });
-        expect(review.threadsChip()).toBe("3 open · 4");
+        expect(review.threadsChip()).toBe("3 open of 4");
         await review.clickThreadsChip();
         expect(review.threadsPanel()?.ids).toEqual(["t2", "t3", "t1"]);
         await review.clickThreadsChip();
@@ -267,7 +267,7 @@ if (
             document.querySelector(
               ".threads-panel .threads-panel-head .threads-panel-count",
             )?.textContent,
-          ).toBe("12 open \u00b7 3 resolved, show");
+          ).toBe("12 open | 3 resolved, show");
           expect(
             list().querySelector(".threads-panel-group")?.textContent,
           ).toBe("3 resolved, show");

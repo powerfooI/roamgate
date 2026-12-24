@@ -180,7 +180,7 @@ if (process.env.ROAMGATE_CHANGES_DIFF_DOM_TEST !== "1") {
         expect(view.composer()).toBeNull();
         await view.select("unstaged:one.ts", { side: "new", line: 2 });
         expect(view.composer()).toEqual({
-          title: "one.ts · new line 2",
+          title: "one.ts | new line 2",
           quote: "C",
         });
         await view.write("Why?");
@@ -219,7 +219,7 @@ if (process.env.ROAMGATE_CHANGES_DIFF_DOM_TEST !== "1") {
           { side: "new", line: 3 },
         );
         expect(view.composer()).toEqual({
-          title: "two.ts · new lines 2–3",
+          title: "two.ts | new lines 2–3",
           quote: "B\nC",
         });
         await view.write("Both?");
@@ -236,7 +236,7 @@ if (process.env.ROAMGATE_CHANGES_DIFF_DOM_TEST !== "1") {
           { side: "old", line: 1 },
           { side: "new", line: 3 },
         );
-        expect(view.composer()?.title).toBe("two.ts · old line 1 → new line 3");
+        expect(view.composer()?.title).toBe("two.ts | old line 1 → new line 3");
         await view.write("Across");
         await view.save();
         expect(notes[1]).toMatchObject({

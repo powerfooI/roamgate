@@ -30,7 +30,7 @@ describe("Changes' scope line", () => {
   test("counts the commits and the files, and says when all are untracked", () => {
     expect(
       changesScopeFacts({ mode: "branch-main", commits: 12, files: 4 }),
-    ).toBe("12 commits · 4 files");
+    ).toBe("12 commits | 4 files");
     expect(changesScopeFacts({ mode: "working", files: 4, untracked: 4 })).toBe(
       "4 files, all untracked",
     );
@@ -175,7 +175,7 @@ describe("the reviews a workspace's Changes offers", () => {
       {
         value: "review:b",
         label: "MR !12 Fix",
-        detail: "outdated: its code is gone, its open threads kept · 2 d ago",
+        detail: "outdated: its code is gone, its open threads kept | 2 d ago",
       },
     ]);
     expect(shownAgo(NOW_AGO - 30_000, NOW_AGO)).toBe("now");

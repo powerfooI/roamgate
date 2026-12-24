@@ -177,8 +177,8 @@ export function LocalReviewCard({
         </span>
       </div>
       <small className="mr-reviews-dense-meta">
-        {session.root.split("/").pop()} · {describeReviewTarget(session.target)}
-        {where ? ` · ${where}` : ""} · {ago(session.updatedAt)}
+        {session.root.split("/").pop()} | {describeReviewTarget(session.target)}
+        {where ? ` | ${where}` : ""} | {ago(session.updatedAt)}
       </small>
     </BoardCard>
   );

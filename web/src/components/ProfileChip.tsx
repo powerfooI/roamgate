@@ -56,13 +56,13 @@ import "./ProfileChip.css";
 /**
  * The pane session's agent, model, account and launch profile in one
  * compact chip, for a chat's header row or a terminal's toolbar: its
- * model and account ("Fable 5 · work"), the agent's name only when it is
+ * model and account ("Fable 5 | work"), the agent's name only when it is
  * not Claude, and a small mark when the launch profile is not "as
  * installed" (Proxy). With `showModel` it says the model (over a chat,
  * the header's chip is the only one saying it); a lone profile's chip
  * then only says it. Everything else (the whole model, who chose the
  * account, usage, switching, Running now) is in its title and its menu.
- * When the session stopped on a usage limit, "Limit · 5:20 PM" (the whole
+ * When the session stopped on a usage limit, "Limit | 5:20 PM" (the whole
  * message in its title; its menu offers Retry and switching accounts) and
  * a short "Use <profile>" for the likeliest one. `compact` (a phone's chat
  * header): the gauge and the running account's 5h %, coloured as in the
@@ -160,10 +160,10 @@ export function ProfileChip({
   const usage = usageSummary(data.usage);
   const resets = limit ? resetTime(limit) : "";
   const limitTitle = limit
-    ? `${limit.message}${resets ? `\nResets ${resets} here.` : ""}`
+    ? `${limit.message.replace(/ · (?=resets )/i, " | ")}${resets ? `\nResets ${resets} here.` : ""}`
     : "";
   // The account it runs on ("work"), and the agent's name when it is
-  // not Claude ("Codex · codex-work", the user's own agy: "Agy").
+  // not Claude ("Codex | codex-work", the user's own agy: "Agy").
   const running = runningWords(account);
   const agentWord = running && account?.agent !== "claude" ? running.agent : "";
   // A Claude session's account: the server's word for the pane, else its
@@ -236,7 +236,7 @@ export function ProfileChip({
           >
             <TriangleAlert size={13} aria-hidden="true" />
             {shown.limitLabel ? (
-              <span>{resets ? `Limit · ${resets}` : "Limit"}</span>
+              <span>{resets ? `Limit | ${resets}` : "Limit"}</span>
             ) : null}
           </button>
           {next && shown.next ? (
@@ -296,7 +296,7 @@ export function ProfileChip({
                 {words.agent ? (
                   <span className="profile-chip-agent">
                     {words.agent}
-                    {words.model || words.who ? " · " : ""}
+                    {words.model || words.who ? " | " : ""}
                   </span>
                 ) : null}
                 {words.model ? (
@@ -306,7 +306,7 @@ export function ProfileChip({
                   />
                 ) : null}
                 {words.model && words.who ? (
-                  <span className="profile-chip-sep"> · </span>
+                  <span className="profile-chip-sep"> | </span>
                 ) : null}
                 {words.who ? (
                   <span className="profile-chip-who">{words.who}</span>
@@ -554,7 +554,7 @@ function accountRowInfo(
       signIn: !!profile.account,
       state: {
         text: isCurrent
-          ? "current · signed out: sign in again"
+          ? "current | signed out: sign in again"
           : "signed out: sign in again",
         tone: "warn",
         alert: true,
@@ -568,7 +568,7 @@ function accountRowInfo(
     return {
       unusable: true,
       state: {
-        text: isCurrent ? "current · not ready" : "not ready",
+        text: isCurrent ? "current | not ready" : "not ready",
         tone: "muted",
       },
       reason: `Its sign-in is not ready (${auth?.replace(/_/g, " ")})`,
@@ -591,7 +591,7 @@ function accountRowInfo(
     return {
       unusable: true,
       state: {
-        text: isCurrent ? `current · ${limitText}` : limitText,
+        text: isCurrent ? `current | ${limitText}` : limitText,
         tone: "high",
       },
       reason: reset
@@ -686,7 +686,7 @@ function HeaderUsage({
   );
 }
 
-/** Right-side status badge and compact "5h% · 7d%" readout for a menu row. */
+/** Right-side status badge and compact "5h% | 7d%" readout for a menu row. */
 function AccountRowMeta({ info }: { info: AccountRowInfo }) {
   if (!info.state && !info.compact) return null;
   return (
@@ -707,7 +707,7 @@ function AccountRowMeta({ info }: { info: AccountRowInfo }) {
           {info.compact.parts.map((part, index) => (
             <span key={part.label}>
               {index > 0 ? (
-                <span className="profile-menu-usage-sep"> · </span>
+                <span className="profile-menu-usage-sep"> | </span>
               ) : null}
               <span
                 className="profile-menu-usage-pct"
@@ -787,7 +787,7 @@ function headerSubtitle(
   }
   // The launch profile it runs through, said beside the account.
   if (data.launch !== undefined)
-    base += ` · ${data.launch === BUILTIN_LAUNCH ? "as installed" : `through ${data.launch}`}`;
+    base += ` (${data.launch === BUILTIN_LAUNCH ? "as installed" : `through ${data.launch}`})`;
   const isDefault =
     data.launch !== undefined
       ? !data.account && data.launch === data.default_launch
@@ -802,7 +802,7 @@ function headerSubtitle(
     why = "the default";
   }
   const suffix = why ? ` (${why})` : "";
-  return `${base}${suffix}${usage ? ` · ${usage}` : ""}`;
+  return `${base}${suffix}${usage ? ` | ${usage}` : ""}`;
 }
 
 /**
@@ -810,7 +810,7 @@ function headerSubtitle(
  * - Header ("Running now"): current agent/account, who chose it, and the ONLY
  *   full 5h/7d usage bars in the menu.
  * - "Usage limit" (when stopped on a limit): Retry action without duplicating bars.
- * - "Continue this conversation on…": same-agent accounts with compact 5h · 7d
+ * - "Continue this conversation on…": same-agent accounts with compact 5h | 7d
  *   percentages, plain-word states, and the pin toggle below.
  * - "Hand it to another agent…": other agents' profiles in chat mode, or a
  *   muted note in terminal mode.
@@ -949,7 +949,7 @@ export function profileMenu({
       ? [
           {
             key: "usage-limit",
-            label: resets ? `Usage limit · resets ${resets}` : "Usage limit",
+            label: resets ? `Usage limit | resets ${resets}` : "Usage limit",
             items: [
               {
                 key: "retry",

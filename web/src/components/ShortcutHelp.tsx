@@ -342,8 +342,8 @@ export function ShortcutHelp({
           <ShortcutResetAll />
         ) : (
           <p className="shortcut-help-foot">
-            <kbd>Enter</kbd> or a tap runs it · <kbd>↑</kbd> <kbd>↓</kbd> move
-            (then <kbd>j</kbd> <kbd>k</kbd> too, <kbd>/</kbd> searches again) ·{" "}
+            <kbd>Enter</kbd> or a tap runs it | <kbd>↑</kbd> <kbd>↓</kbd> move
+            (then <kbd>j</kbd> <kbd>k</kbd> too, <kbd>/</kbd> searches again) |{" "}
             <kbd>Esc</kbd> closes
           </p>
         )}

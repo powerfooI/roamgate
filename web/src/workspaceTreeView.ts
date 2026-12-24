@@ -123,7 +123,7 @@ export function subtreeSummary<
 }
 
 /**
- * "2 working · 1 idle, running in the background · 1 waiting · 5
+ * "2 working | 1 idle, running in the background | 1 waiting | 5
  * subagents": a summary's words.
  */
 export function summaryLabel(summary: TreeSummary): string {
@@ -141,7 +141,7 @@ export function summaryLabel(summary: TreeSummary): string {
     parts.push(
       `${summary.subagents} subagent${summary.subagents === 1 ? "" : "s"} running`,
     );
-  return parts.join(" · ");
+  return parts.join(" | ");
 }
 
 /** What a side task row says of its state. */
@@ -190,14 +190,14 @@ export function treeTaskRows(
   return { rows, running, done };
 }
 
-/** "3 subagents · 1 running" */
+/** "3 subagents | 1 running" */
 export function treeTaskLineLabel(rows: readonly TreeTaskRow[]): string {
   const running = rows.filter((row) => row.state === "running").length;
   const failed = rows.filter((row) => row.state === "failed").length;
   const parts = [`${rows.length} subagent${rows.length === 1 ? "" : "s"}`];
   if (running) parts.push(`${running} running`);
   if (failed) parts.push(`${failed} failed`);
-  return parts.join(" · ");
+  return parts.join(" | ");
 }
 
 export type DropZone = "before" | "into" | "after";

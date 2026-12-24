@@ -73,7 +73,7 @@ export function lifecycleGitSummary(status?: GitStatusSummary): string {
     status.ahead ? `${status.ahead} ahead` : null,
     status.behind ? `${status.behind} behind` : null,
   ].filter(Boolean);
-  return parts.join(" · ");
+  return parts.join(" | ");
 }
 
 export function lifecycleOpenedWorkspaceId(

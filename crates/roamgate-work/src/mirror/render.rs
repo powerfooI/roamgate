@@ -195,7 +195,7 @@ pub fn issue_of(
         ));
         if let Some(answers) = item.answers.as_ref().filter(|answers| !answers.is_empty()) {
             let answers: Vec<String> = answers.iter().map(|each| cleaner.text(each)).collect();
-            body.push_str(&format!("**Answers:** {}\n", answers.join(" · ")));
+            body.push_str(&format!("**Answers:** {}\n", answers.join(", ")));
         }
         body.push('\n');
     }
@@ -266,7 +266,7 @@ pub fn opener_body(thread: &ReviewThread, cleaner: &Cleaner) -> String {
         }
         if let Some(answers) = first.answers.as_ref().filter(|answers| !answers.is_empty()) {
             let answers: Vec<String> = answers.iter().map(|each| cleaner.text(each)).collect();
-            body.push_str(&format!("**Options:** {}\n", answers.join(" · ")));
+            body.push_str(&format!("**Options:** {}\n", answers.join(", ")));
         }
     }
     let mut body = body.trim_end().to_owned();

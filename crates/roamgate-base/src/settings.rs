@@ -145,7 +145,7 @@ pub fn instance_display_name(suffix: &str) -> String {
     if suffix.is_empty() {
         "Roamgate".to_owned()
     } else {
-        format!("Roamgate \u{b7} {suffix}")
+        format!("Roamgate - {suffix}")
     }
 }
 

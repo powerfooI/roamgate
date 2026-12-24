@@ -77,9 +77,9 @@ test("the speed button shows the rate and the next one", () => {
 });
 
 test("the call is with the agent, where it works", () => {
-  expect(voiceCallName("claude", "roamgate")).toBe("Claude \u00b7 roamgate");
+  expect(voiceCallName("claude", "roamgate")).toBe("Claude | roamgate");
   expect(voiceCallName("codex", "  ")).toBe("Codex");
-  expect(voiceCallName(undefined, "roamgate")).toBe("Agent \u00b7 roamgate");
+  expect(voiceCallName(undefined, "roamgate")).toBe("Agent | roamgate");
   expect(voiceCallName(" ", null)).toBe("Agent");
 });
 

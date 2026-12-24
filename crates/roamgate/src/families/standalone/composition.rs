@@ -292,7 +292,7 @@ impl Tasks {
                 if labels.is_empty() {
                     Value::Null
                 } else {
-                    json!(labels.join(" \u{b7} "))
+                    json!(labels.join(" | "))
                 }
             }
         };

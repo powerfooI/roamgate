@@ -871,10 +871,10 @@ export function FilePreviewContent({
         !pendingAnnotation.snapshot);
   const draftTitle = pendingAnnotation
     ? pendingAnnotation.kind === "line"
-      ? `${pendingAnnotation.path} · ${fileReviewLineLabel(pendingAnnotation)}`
+      ? `${pendingAnnotation.path} | ${fileReviewLineLabel(pendingAnnotation)}`
       : pendingAnnotation.section.length
-        ? `${pendingAnnotation.path} · ${pendingAnnotation.section.join(" › ")}`
-        : `${pendingAnnotation.path} · selected passage`
+        ? `${pendingAnnotation.path} | ${pendingAnnotation.section.join(" › ")}`
+        : `${pendingAnnotation.path} | selected passage`
     : "";
   /**
    * The suggestion block of the lines being commented on (Suggest,

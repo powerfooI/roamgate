@@ -100,7 +100,7 @@ function spanLines(
   const start = Date.parse(span.start);
   const end = span.end === null ? now : Date.parse(span.end);
   const until = span.open || span.end === null ? "now" : formatClock(end);
-  return `${formatClock(start)} to ${until} · ${formatDuration(end - start)}`;
+  return `${formatClock(start)} to ${until} (${formatDuration(end - start)})`;
 }
 
 /** The day's attention, idle time, agent states and totals, per workspace. */
@@ -860,7 +860,7 @@ function AgentRow({
           axis={axis}
           now={now}
           className={`is-agent is-${span.state}`}
-          title={`${lane.agent} · ${STATE_LABELS[span.state]}`}
+          title={`${lane.agent} | ${STATE_LABELS[span.state]}`}
           lines={[
             spanLines(span, now),
             lane.task ? `${workspaceName}: ${lane.task}` : workspaceName,

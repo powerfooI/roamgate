@@ -172,7 +172,7 @@ async function registerTests() {
     expect(row("echo").dataset.status).toBe("connected");
     expect(row("echo").textContent).toContain("Connected");
     expect(row("echo").textContent).toContain(
-      "user \u00b7 stdio \u00b7 bun \u00b7 echo-probe 1.2.3",
+      "user | stdio | bun | echo-probe 1.2.3",
     );
     expect(row("echo").querySelector("summary")?.textContent).toBe("2 tools");
     expect(row("echo").querySelector("details")?.textContent).toContain(

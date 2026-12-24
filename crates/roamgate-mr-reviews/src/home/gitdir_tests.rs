@@ -149,7 +149,7 @@ fn harness(fx: &Arc<GitFixture>, repo: &Repo, fail_worktree: bool) -> Harness {
         base: fx.connection(vec![], "local"),
         checkout: text(&repo.checkout),
         workspaces: Mutex::new(vec![json!({
-            "workspace_id": "w-review", "label": "Reviews \u{b7} gstreamer",
+            "workspace_id": "w-review", "label": "Reviews / gstreamer",
             "cwd": text(&repo.review),
         })]),
         folders: Mutex::new(HashMap::from([("w-review".to_owned(), text(&repo.review))])),

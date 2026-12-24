@@ -42,7 +42,7 @@ test("Claude Code's status line gives its word and progress", () => {
       "│ >      │",
       "╰────────╯",
     ]),
-  ).toEqual({ word: "Sublimating…", detail: "8m 52s · ↓ 42.3k tokens" });
+  ).toEqual({ word: "Sublimating…", detail: "8m 52s | ↓ 42.3k tokens" });
   expect(parseAgentActivity(["* Pondering…"])).toEqual({
     word: "Pondering…",
     detail: undefined,

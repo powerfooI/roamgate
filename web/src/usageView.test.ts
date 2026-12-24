@@ -138,7 +138,7 @@ describe("usage view", () => {
     );
     expect([live.name, live.place, !!live.live]).toEqual([
       "Fix the usage chip",
-      "roamgate · Desktop",
+      "roamgate | Desktop",
       true,
     ]);
     const gone = nameSession(
@@ -226,7 +226,7 @@ describe("menuMeter", () => {
       ]),
       now,
     )!;
-    expect(meter.text).toMatch(/^5h 34% · 7d 82% · resets /);
+    expect(meter.text).toMatch(/^5h 34% \| 7d 82% \| resets /);
     expect(meter.level).toBe("warn");
     expect(meter.title).toContain("7d opus: 82%");
     expect(meter.title).toContain("Fresh");
@@ -241,7 +241,7 @@ describe("menuMeter", () => {
       ]),
       now,
     )!;
-    expect(meter.text.startsWith("5h 96% · 7d 40%")).toBe(true);
+    expect(meter.text.startsWith("5h 96% | 7d 40%")).toBe(true);
     expect(meter.level).toBe("high");
   });
 

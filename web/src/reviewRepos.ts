@@ -90,11 +90,17 @@ export function worktreeOnly(repo: WorkspaceRepo): boolean {
 /** A repository as the picker lists it: its name, then what it has. */
 export function repoLabel(repo: WorkspaceRepo): string {
   const name = repo.root.split("/").pop() ?? repo.root;
-  const facts = [
+  const facts = repoFacts(repo);
+  return facts ? `${name} | ${facts}` : name;
+}
+
+export function repoFacts(repo: WorkspaceRepo): string {
+  return [
     repo.branch,
     repo.ahead ? `${repo.ahead} ahead` : "",
     repo.dirty ? "uncommitted" : "",
     repo.comments ? plural(repo.comments, "comment") : "",
-  ].filter(Boolean);
-  return facts.length ? `${name} · ${facts.join(", ")}` : name;
+  ]
+    .filter(Boolean)
+    .join(", ");
 }

@@ -1306,9 +1306,9 @@ export function MrEffortView({
         />
         {wide && columns.length ? (
           <p className="assistant-hint">
-            j/k a card · h/l a column · Enter its review in its home · o on the
-            forge · e set next step · w workspace · za fold · c comment for the
-            leader · ? all keys
+            j/k a card | h/l a column | Enter its review in its home | o on the
+            forge | e set next step | w workspace | za fold | c comment for the
+            leader | ? all keys
           </p>
         ) : null}
       </>
@@ -1386,10 +1386,10 @@ export function MrEffortView({
         />
         <p className="assistant-hint">
           {shown.length} of {detail.commits.length}
-          {selected.size ? ` · ${selected.size} selected` : ""} · j/k move · x
-          select · V range · :mark not-upstream REASON · :supersede REF · :plan
-          NAME · :confirm [N] · :reject [N|all] · :unsort · u undo · d its diff
-          in the head workspace · Enter its history
+          {selected.size ? ` | ${selected.size} selected` : ""} | j/k move | x
+          select | V range | :mark not-upstream REASON | :supersede REF | :plan
+          NAME | :confirm [N] | :reject [N|all] | :unsort | u undo | d its diff
+          in the head workspace | Enter its history
         </p>
         <MrLedgerTable
           commits={shown}
@@ -1420,7 +1420,7 @@ export function MrEffortView({
                 <li key={each.sha}>
                   <code>{each.sha.slice(0, 10)}</code> {each.subject}{" "}
                   <small>
-                    {each.author} · {each.score} · {each.why}
+                    {each.author} | {each.score} | {each.why}
                   </small>{" "}
                   <button
                     type="button"
@@ -1494,7 +1494,7 @@ export function MrEffortView({
                       />{" "}
                       <code>{sha.slice(0, 10)}</code> {String(version.subject)}{" "}
                       <small>
-                        {String(version.where)} ·{" "}
+                        {String(version.where)} |{" "}
                         {String(version.seenAt).slice(0, 16).replace("T", " ")}
                       </small>
                     </label>

@@ -591,7 +591,7 @@ async function registerDomTests() {
     ).toContain("Credentials saved");
     expect(
       fixture.container.querySelector(".assistant-custom-models")?.textContent,
-    ).toContain("Custom provider · example.com");
+    ).toContain("Custom provider | example.com");
     const status = fixture.container.querySelector(
       ".assistant-settings-save [role=status]",
     )!;

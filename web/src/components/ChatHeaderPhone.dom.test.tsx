@@ -312,7 +312,7 @@ if (
       expect(head.querySelector(".agent-chat-model")).toBeNull();
       const chip = head.querySelector<HTMLButtonElement>(".profile-chip")!;
       expect(chip.querySelector(".profile-chip-account")!.textContent).toBe(
-        "Opus 5.5 · work",
+        "Opus 5.5 | work",
       );
       expect(chip.querySelector(".profile-chip-agent")).toBeNull();
       expect(chip.title).toContain("Model: claude-opus-5-5");

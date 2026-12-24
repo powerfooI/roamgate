@@ -350,7 +350,7 @@ export function ConfigMenu({
                     ? "Paused"
                     : s.status.charAt(0).toUpperCase() + s.status.slice(1)}
                   {typeof clientCount === "number"
-                    ? ` · ${clientCount} client${clientCount === 1 ? "" : "s"}`
+                    ? ` | ${clientCount} client${clientCount === 1 ? "" : "s"}`
                     : ""}
                 </span>
               </div>

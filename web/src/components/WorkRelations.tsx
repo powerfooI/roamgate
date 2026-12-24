@@ -188,7 +188,7 @@ export function WorkCardRelations({
           <span className="sr-only">Part of</span>
           {features.map((feature, index) => (
             <span key={feature.id} className="work-relation-each">
-              {index ? <span aria-hidden="true"> · </span> : null}
+              {index ? <span aria-hidden="true"> | </span> : null}
               <ItemName item={feature} view={view} />
             </span>
           ))}
@@ -359,7 +359,7 @@ export function WorkRelationSections({
           Steps
           {steps.length ? (
             <span className="work-relation-sub">
-              · part of this · {rel.stepsDone ?? 0}/{steps.length} done
+              | part of this | {rel.stepsDone ?? 0}/{steps.length} done
             </span>
           ) : null}
         </h4>

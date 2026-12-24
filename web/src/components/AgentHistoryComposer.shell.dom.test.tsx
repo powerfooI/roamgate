@@ -85,7 +85,7 @@ if (
       await fill("!");
       expect(box().classList.contains("is-shell")).toBe(true);
       expect(label().textContent).toContain(
-        "Shell · runs on desktop in ~/devel/gstreamer/gstreamer-ocio",
+        "Shell | runs on desktop in ~/devel/gstreamer/gstreamer-ocio",
       );
       expect(button().textContent).toBe("Run");
       expect(button().getAttribute("aria-label")).toBe(
@@ -124,7 +124,7 @@ if (
       // No directory known: the host alone.
       await render({ host: "desktop", cwd: null });
       await fill("!pwd");
-      expect(label().textContent).toContain("Shell · runs on desktop");
+      expect(label().textContent).toContain("Shell | runs on desktop");
       expect(label().textContent).not.toContain(" in ");
     } finally {
       await React.act(async () => root.unmount());

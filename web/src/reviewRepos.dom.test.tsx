@@ -39,8 +39,14 @@ if (
     "./components/reviewSurface.testkit"
   );
   await installReviewDom();
-  const { clearRepoScans, repoLabel, scanRepos, workspaceRepos, worktreeOnly } =
-    await import("./reviewRepos");
+  const {
+    clearRepoScans,
+    repoFacts,
+    repoLabel,
+    scanRepos,
+    workspaceRepos,
+    worktreeOnly,
+  } = await import("./reviewRepos");
 
   type Session = ReviewSnapshot["session"];
   const session = (more: Partial<Session> = {}): Session =>
@@ -141,8 +147,9 @@ if (
         dirty: true,
         comments: 1,
       }),
-    ).toBe("app · fix, 3 ahead, uncommitted, 1 comment");
-    expect(repoLabel({ root: "/w/app", comments: 2 })).toBe("app · 2 comments");
+    ).toBe("app | fix, 3 ahead, uncommitted, 1 comment");
+    expect(repoLabel({ root: "/w/app", comments: 2 })).toBe("app | 2 comments");
+    expect(repoFacts({ root: "/w/app | docs", branch: "fix" })).toBe("fix");
     expect(worktreeOnly({ root: "/w", dirty: true })).toBe(true);
     expect(worktreeOnly({ root: "/w", dirty: true, ahead: 1 })).toBe(false);
     expect(worktreeOnly({ root: "/w" })).toBe(false);

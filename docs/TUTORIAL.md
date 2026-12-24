@@ -315,10 +315,10 @@ asking for help.
 
 ### References
 
-[Features and shortcuts](../FEATURES.md) · [Deployment](./DEPLOYMENT.md) ·
-[Security](../SECURITY.md) · [Architecture](./ARCHITECTURE.md) ·
-[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) ·
-[Serve CLI](https://tailscale.com/docs/reference/tailscale-cli/serve) ·
+[Features and shortcuts](../FEATURES.md) | [Deployment](./DEPLOYMENT.md) |
+[Security](../SECURITY.md) | [Architecture](./ARCHITECTURE.md) |
+[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) |
+[Serve CLI](https://tailscale.com/docs/reference/tailscale-cli/serve) |
 [Tailcat](https://github.com/tailscale/tailcat#readme)
 
 This Markdown is the canonical tutorial; the Pages build renders it to HTML.

@@ -121,7 +121,7 @@ export function offlineStatusText(state: NodeHomeState, now: number): string {
         : `Sending ${queued} queued write${queued === 1 ? "" : "s"}`,
     );
   if (attention) parts.push(`${attention} not sent`);
-  return parts.join(" \u00b7 ");
+  return parts.join(" | ");
 }
 
 /**

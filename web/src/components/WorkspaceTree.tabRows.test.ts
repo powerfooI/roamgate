@@ -138,7 +138,7 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       expect(rows()).toHaveLength(0);
 
       await act(async () => option("Expanded").click());
-      expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
+      expect(rowTexts()).toEqual(["Tab 2 / app", "logs"]);
       expect(
         browser.localStorage.getItem("roamgate:workspaceShowAllTabs"),
       ).toBe("true");
@@ -161,8 +161,8 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       await write("workspaceAgentLayout", "nested");
       expect(option("Expanded").closest("fieldset")?.disabled).toBe(false);
       expect(option("Expanded").checked).toBe(true);
-      expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
-      expect(rows()[0]?.getAttribute("aria-label")).toBe("Tab 2 · app");
+      expect(rowTexts()).toEqual(["Tab 2 / app", "logs"]);
+      expect(rows()[0]?.getAttribute("aria-label")).toBe("Tab 2 / app");
       expect(rows()[1]?.getAttribute("aria-label")).toBe("Tab 3, logs");
 
       const loaded = store.get();
@@ -188,7 +188,7 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       expect(stops[0]).toBe(rows()[0]!);
 
       await write("workspaceAgentLayout", "separate");
-      expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
+      expect(rowTexts()).toEqual(["Tab 2 / app", "logs"]);
       await act(async () =>
         container
           .querySelector<HTMLElement>(".workspace-group-toggle")!

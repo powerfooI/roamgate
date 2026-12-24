@@ -1875,7 +1875,7 @@ function FileExplorerContent({
       : reviewMarkByPath.get(entry.path);
     const meta = [entry.type === "symlink" ? "symlink" : "", displaySize(entry)]
       .filter(Boolean)
-      .join(" · ");
+      .join(" | ");
 
     return (
       <div key={entry.path}>
@@ -2001,7 +2001,7 @@ function FileExplorerContent({
           <span
             className="file-name"
             title={
-              entry.ignored ? `${entry.path} · Ignored by Git` : entry.path
+              entry.ignored ? `${entry.path} (ignored by Git)` : entry.path
             }
           >
             {entry.name}

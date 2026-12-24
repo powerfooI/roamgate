@@ -595,7 +595,7 @@ const TASK_STATE_LABEL = {
 } as const;
 
 /**
- * Under an agent: "▸ 3 subagents · 1 running", and once opened its live
+ * Under an agent: "▸ 3 subagents | 1 running", and once opened its live
  * subagents, teammates and workflows. Clicking one opens it in the Tasks
  * sheet.
  */
@@ -698,7 +698,7 @@ export function AgentTaskLine({
                 <TaskKindIcon task={task} />
                 <span className="agent-task-row-title">
                   {task.title}
-                  {name ? <span className="muted"> · {name}</span> : null}
+                  {name ? <span className="muted"> | {name}</span> : null}
                 </span>
                 {task.rewound ? (
                   <RotateCcw

@@ -95,12 +95,12 @@ export function MrThreadCard({
         {first?.author.replace(/^@/, "")}
         {replies > 0 ? ` + ${plural(replies, "reply", "replies")}` : ""}
         {thread.resolved ? (
-          <span className="mr-resolved"> · resolved</span>
+          <span className="mr-resolved"> | resolved</span>
         ) : null}
         {outdatedLine ? (
           <span className="mr-resolved">
             {" "}
-            · outdated (was line {outdatedLine})
+            | outdated (was line {outdatedLine})
           </span>
         ) : null}
         {top && thread.anchor.path ? (
@@ -120,7 +120,7 @@ export function MrThreadCard({
               className={`mr-note${comment.id === focusedComment ? " focused" : ""}`}
             >
               <div className="mr-who">
-                <strong>{comment.author.replace(/^@/, "")}</strong> ·{" "}
+                <strong>{comment.author.replace(/^@/, "")}</strong> |{" "}
                 {fmtDate(comment.createdAt)}
               </div>
               <div className="mr-body">{body(comment)}</div>

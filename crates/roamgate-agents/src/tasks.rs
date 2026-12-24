@@ -1122,7 +1122,7 @@ pub fn parse_agy_session_tasks(records: &[Obj]) -> Vec<Value> {
                             js::truthy(type_name),
                             js::truthy(model).filter(|m| *m != "inherit"),
                         ) {
-                            (Some(t), Some(m)) => Some(format!("{t} · {m}")),
+                            (Some(t), Some(m)) => Some(format!("{t} | {m}")),
                             (Some(t), None) => Some(t.to_owned()),
                             (None, Some(m)) => Some(m.to_owned()),
                             (None, None) => None,
@@ -1528,7 +1528,7 @@ mod agy_tests {
         let running = parse_agy_session_tasks(&records);
         assert_eq!(running.len(), 2);
         assert_eq!(running[0]["kind"], "agent");
-        assert_eq!(running[0]["detail"], "research · pro");
+        assert_eq!(running[0]["detail"], "research | pro");
         assert_eq!(running[1]["kind"], "command");
         assert_eq!(running[1]["title"], "Run Rust tests");
         assert_eq!(running[1]["taskId"], "conv-1/task-85");

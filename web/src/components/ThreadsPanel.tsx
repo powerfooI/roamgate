@@ -255,7 +255,7 @@ export type ThreadsPanelPlace = {
 };
 
 /**
- * The comments' one control: how many are open ("3 open · 4", where you
+ * The comments' one control: how many are open ("3 open of 4", where you
  * are among them once on one: "2/3 open"), opening the panel (T); the
  * previous / next unresolved thread (gN / gn) while some are open; the
  * choice to show only the unresolved ones (gH) once there are any.
@@ -336,12 +336,12 @@ export function ThreadsStatus({
         </span>
         {where ? null : <span className="sr-only">No comments</span>}
         {unresolved && total > unresolved ? (
-          <span className="threads-chip-total"> · {total}</span>
+          <span className="threads-chip-total"> of {total}</span>
         ) : null}
         {undelivered ? (
           <span className="threads-chip-undelivered" role="status">
             {" "}
-            · {undelivered.count} not delivered
+            | {undelivered.count} not delivered
           </span>
         ) : null}
       </button>
@@ -692,7 +692,7 @@ export function ThreadsPanel({
           {unresolved} open
           {resolvedCount ? (
             <>
-              {" · "}
+              {" | "}
               {resolvedToggle(
                 `${resolvedCount} resolved, ${showResolved ? "hide" : "show"}`,
               )}
@@ -849,7 +849,7 @@ export function ThreadsPanel({
                     {thread.comments.length} message
                     {thread.comments.length === 1 ? "" : "s"}
                     {last && thread.comments.length > 1
-                      ? ` · last by ${last.author}`
+                      ? ` | last by ${last.author}`
                       : ""}
                   </span>
                 )}

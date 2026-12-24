@@ -404,7 +404,7 @@ if (
       },
       { target: null, task_type: null, percent: 30 },
     ]);
-    expect(buttons().map(text)[2]).toBe("OpenColorIO 70% · Do not log 30%");
+    expect(buttons().map(text)[2]).toBe("OpenColorIO 70%, Do not log 30%");
     // Removing a share gives its percent back.
     await click(buttons()[2]);
     const again = document.querySelector(".project-mapping")!;

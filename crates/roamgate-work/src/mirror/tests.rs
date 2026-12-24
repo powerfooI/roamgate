@@ -474,7 +474,7 @@ async fn items_become_issues_labelled_closed_when_done_and_written_again_when_ch
     let body = issues[1]["body"].as_str().unwrap();
     assert!(body.starts_with(MIRROR_HEADER), "{body}");
     assert!(body.contains("**Waiting on the owner:** Which codec first?"));
-    assert!(body.contains("**Answers:** H.264 · AV1"));
+    assert!(body.contains("**Answers:** H.264, AV1"));
     // The first item's issue was made before: it is named.
     assert!(body.contains("- Needs #1"), "{body}");
     assert!(body.contains("rfcs/0054.md"), "{body}");
@@ -688,7 +688,7 @@ fn a_question_thread_quotes_its_part_signs_the_agent_and_once_resolved_gives_the
     assert!(body.contains(SESSION_PLACEHOLDER));
     assert!(body.contains(SCREENSHOT_PLACEHOLDER));
     assert!(!body.contains("/var/home") && !body.contains("w32:p1"));
-    assert!(body.contains("**Options:** H.264 · AV1"));
+    assert!(body.contains("**Options:** H.264, AV1"));
     assert!(body.contains("write `thread-1a2b3c4d`"));
     thread.comments.push(comment("c2", "you", "H.264"));
     thread.comments.push(comment("c3", "Claude", "Recorded."));

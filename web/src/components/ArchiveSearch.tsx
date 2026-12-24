@@ -21,7 +21,7 @@ import "./ArchiveSearch.css";
 const SLOW_TIMEOUT_MS = 15 * 60 * 1000;
 const TIMEOUT_MS = 60 * 1000;
 const AGENTS = ["claude", "codex", "pi"];
-const DOT = " \u00b7 ";
+const META_SEPARATOR = " | ";
 
 type Load =
   | { state: "idle" }
@@ -305,15 +305,17 @@ export function ArchiveSearch({
                       </span>
                       <span className="archive-search-hit-meta">
                         {hit.host}
-                        {DOT}
+                        {META_SEPARATOR}
                         {hit.agent}
-                        {DOT}
+                        {META_SEPARATOR}
                         <span title={hit.project}>
                           {shortProject(hit.project)}
                         </span>
-                        {DOT}
+                        {META_SEPARATOR}
                         {when(hit.ts)}
-                        {hit.matches ? `${DOT}${hit.matches} match(es)` : ""}
+                        {hit.matches
+                          ? `${META_SEPARATOR}${hit.matches} match(es)`
+                          : ""}
                       </span>
                       {(hit.snippets?.length
                         ? hit.snippets
@@ -360,11 +362,11 @@ function OpenedView({
         </button>
         <span>
           {hit.title ?? hit.session}
-          {DOT}
+          {META_SEPARATOR}
           {hit.host}
-          {DOT}
+          {META_SEPARATOR}
           {hit.agent}
-          {session?.cwd ? `${DOT}${session.cwd}` : ""}
+          {session?.cwd ? `${META_SEPARATOR}${session.cwd}` : ""}
         </span>
       </div>
       {load.state === "loading" ? (

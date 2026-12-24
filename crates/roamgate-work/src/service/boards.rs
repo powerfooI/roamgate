@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn ids_of_workspace_names() {
-        assert_eq!(project_id_of("reviews · roamgate"), "reviews-roamgate");
+        assert_eq!(project_id_of("reviews / roamgate"), "reviews-roamgate");
         assert_eq!(
             project_id_of("clauth and claude proxy"),
             "clauth-and-claude-proxy"

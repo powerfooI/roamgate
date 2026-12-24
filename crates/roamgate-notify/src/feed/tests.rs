@@ -71,7 +71,7 @@ fn a_notification_is_the_push_payload_plus_its_id_time_kind_group_and_page() {
             "at": CLOCK,
             "kind": "blocked",
             "title": "Roamgate agent needs input",
-            "body": "Claude \u{b7} roamgate \u{b7} p1",
+            "body": "Claude | roamgate | p1",
             "tag": tag_p1(),
             "group": "roamgate",
             "path": format!(

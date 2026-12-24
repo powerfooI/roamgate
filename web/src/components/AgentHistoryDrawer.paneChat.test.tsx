@@ -915,9 +915,9 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
           text: "Model set to team/glm-5p3 (openrouter/team/glm-5p3)",
         },
       });
-      expect(chip()?.getAttribute("aria-label")).toBe("Model: team · GLM 5p3");
+      expect(chip()?.getAttribute("aria-label")).toBe("Model: team / GLM 5p3");
       expect(chip()?.querySelector(".model-label-provider")?.textContent).toBe(
-        "team ·",
+        "team /",
       );
       expect(chip()?.querySelector(".model-label-name")?.textContent).toBe(
         "GLM 5p3",

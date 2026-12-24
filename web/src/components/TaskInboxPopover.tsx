@@ -140,7 +140,7 @@ function TaskInboxPopover({
           id="task-inbox-title"
           title="Task inbox"
           subtitle={
-            <>{entries ? `${unreadCount} unread \u00b7 ` : null}Last 24 hours</>
+            <>{entries ? `${unreadCount} unread | ` : null}Last 24 hours</>
           }
         />
         <div className="task-inbox-controls">
@@ -189,7 +189,7 @@ function TaskInboxPopover({
                 <span className="task-inbox-summary">
                   <span className="task-inbox-status">
                     <span>
-                      {!entry.read ? "Unread \u00b7 " : null}
+                      {!entry.read ? "Unread | " : null}
                       {blocked ? "Needs input" : "Completed"}
                     </span>
                     <time dateTime={timestamp}>
@@ -204,7 +204,7 @@ function TaskInboxPopover({
                       entry.tabLabel,
                     ]
                       .filter(Boolean)
-                      .join(" \u00b7 ")}
+                      .join(" | ")}
                   </span>
                   {!entry.target ? <span>Session unavailable</span> : null}
                 </span>

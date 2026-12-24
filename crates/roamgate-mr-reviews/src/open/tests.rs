@@ -376,7 +376,7 @@ async fn worktree_workspace_review_checkout_asks_for_a_clone_when_none() {
         .map(|(_, params)| params.clone());
     assert_eq!(
         created,
-        Some(json!({"cwd": worktree, "label": "Reviews \u{b7} app", "focus": false}))
+        Some(json!({"cwd": worktree, "label": "Reviews / app", "focus": false}))
     );
     let last = deps.opened.lock().unwrap().last().cloned().unwrap();
     assert_eq!(last["connectionId"], "local");
@@ -399,7 +399,7 @@ async fn worktree_workspace_review_checkout_asks_for_a_clone_when_none() {
                 .collect()
         ),
         json!([{"projectKey": "gitlab.example.org/group/app", "connectionId": "local",
-            "workspaceId": "w9", "label": "Reviews \u{b7} app", "worktree": worktree,
+            "workspaceId": "w9", "label": "Reviews / app", "worktree": worktree,
             "clone": clone}])
     );
     // Another project without a clone: the user is asked.

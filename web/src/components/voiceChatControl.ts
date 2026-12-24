@@ -94,8 +94,7 @@ export function speechRateView(rate: number) {
 
 /**
  * Who a voice conversation is "on the call" with: the agent, capitalized,
- * and the workspace it works in, joined by a middle dot, short enough for
- * the call bar.
+ * and its workspace, short enough for the call bar.
  */
 export function voiceCallName(agent?: string | null, place?: string | null) {
   const trimmed = agent?.trim() ?? "";
@@ -103,7 +102,7 @@ export function voiceCallName(agent?: string | null, place?: string | null) {
     ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
     : "Agent";
   const where = place?.trim();
-  return where ? `${who} \u00b7 ${where}` : who;
+  return where ? `${who} | ${where}` : who;
 }
 
 /** A call's length as the phone shows it: 00:42, 12:05, 1:02:03. */

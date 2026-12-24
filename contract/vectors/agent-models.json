@@ -552,27 +552,27 @@
         {
           "fn": "agentModels.shortModelName",
           "args": ["team/glm-5p3"],
-          "result": "team · GLM 5p3"
+          "result": "team / GLM 5p3"
         },
         {
           "fn": "agentModels.shortModelName",
           "args": ["openrouter/anthropic/claude-sonnet-4-5"],
-          "result": "anthropic · Sonnet 4.5"
+          "result": "anthropic / Sonnet 4.5"
         },
         {
           "fn": "agentModels.shortModelName",
           "args": ["anthropic/claude-sonnet-4-5"],
-          "result": "anthropic · Sonnet 4.5"
+          "result": "anthropic / Sonnet 4.5"
         },
         {
           "fn": "agentModels.shortModelName",
           "args": ["unsloth/Qwen3.6-35B"],
-          "result": "unsloth · Qwen3.6 35B"
+          "result": "unsloth / Qwen3.6 35B"
         },
         {
           "fn": "agentModels.shortModelName",
           "args": ["team/glm-5p3[1m]"],
-          "result": "team · GLM 5p3 1M"
+          "result": "team / GLM 5p3 1M"
         },
         {
           "fn": "agentModels.shortModelParts",
