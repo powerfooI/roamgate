@@ -115,6 +115,8 @@ impl Store {
                 return Err("invalid");
             }
             Ok(meta) => {
+                #[cfg(not(unix))]
+                let _ = meta;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;

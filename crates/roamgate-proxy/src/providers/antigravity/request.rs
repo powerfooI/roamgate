@@ -34,33 +34,6 @@ pub(crate) fn effective_tier(model: &str) -> Option<&'static str> {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod effects {
-    use std::cell::Cell;
-    #[derive(Clone, Copy)]
-    pub(crate) enum Kind {
-        CredentialLoad,
-        Access,
-        Factory,
-        Clock,
-        NativeId,
-    }
-    thread_local! { static COUNTS: Cell<[usize;5]> = const { Cell::new([0;5]) }; }
-    pub(crate) fn note(kind: Kind) {
-        COUNTS.with(|cell| {
-            let mut counts = cell.get();
-            counts[kind as usize] += 1;
-            cell.set(counts);
-        });
-    }
-    pub(crate) fn reset() {
-        COUNTS.with(|cell| cell.set([0; 5]));
-    }
-    pub(crate) fn snapshot() -> [usize; 5] {
-        COUNTS.with(Cell::get)
-    }
-}
-
 pub(crate) fn metadata_millis() -> Result<i64> {
     #[cfg(test)]
     effects::note(effects::Kind::Clock);
@@ -1128,4 +1101,31 @@ pub(crate) fn prepare(body: &MessagesRequest, binding: &Binding) -> Result<Prepa
         estimate: ((estimate_bytes as u64).div_ceil(3)).max(1),
         metadata,
     })
+}
+
+#[cfg(test)]
+pub(crate) mod effects {
+    use std::cell::Cell;
+    #[derive(Clone, Copy)]
+    pub(crate) enum Kind {
+        CredentialLoad,
+        Access,
+        Factory,
+        Clock,
+        NativeId,
+    }
+    thread_local! { static COUNTS: Cell<[usize;5]> = const { Cell::new([0;5]) }; }
+    pub(crate) fn note(kind: Kind) {
+        COUNTS.with(|cell| {
+            let mut counts = cell.get();
+            counts[kind as usize] += 1;
+            cell.set(counts);
+        });
+    }
+    pub(crate) fn reset() {
+        COUNTS.with(|cell| cell.set([0; 5]));
+    }
+    pub(crate) fn snapshot() -> [usize; 5] {
+        COUNTS.with(Cell::get)
+    }
 }

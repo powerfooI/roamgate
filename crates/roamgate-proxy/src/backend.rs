@@ -931,6 +931,7 @@ fn roamgate_keychain_service(account_dir: &std::path::Path) -> String {
 }
 
 #[cfg(any(target_os = "macos", test))]
+#[cfg_attr(windows, allow(dead_code))] // its tests run on unix
 async fn read_roamgate_keychain(mut command: tokio::process::Command) -> Result<Value, String> {
     command.kill_on_drop(true);
     let output = tokio::time::timeout(Duration::from_secs(10), command.output())

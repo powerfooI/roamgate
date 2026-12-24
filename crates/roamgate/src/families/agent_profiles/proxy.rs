@@ -605,6 +605,7 @@ mod tests {
 
     /// A proxy that answers every request of a kept-alive connection with
     /// its build.
+    #[cfg_attr(windows, allow(dead_code))] // its tests run on unix
     async fn fake_proxy(listener: tokio::net::TcpListener, build: &'static str) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         loop {
