@@ -1380,6 +1380,10 @@ request from the account chain's pool: the chain's Claude accounts and its
 model steps, in the chain's order (for example office, work,
 model:astra, perso).
 
+- The pool serves this machine only: a request from another host is
+  refused (403), whatever address the proxy binds (`CCP_BIND_ADDRESS`),
+  since the pool spends the user's own accounts with no key of the
+  client's.
 - Each member is judged as the chain judges it, from Roamgate's usage
   readings: open while no live window is past its line (or projected to
   cross it). An account with no 5-hour window (a plan without one) is

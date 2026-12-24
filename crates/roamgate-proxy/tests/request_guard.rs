@@ -273,3 +273,65 @@ async fn multipart_content_type_is_rejected_on_json_routes() {
         StatusCode::UNSUPPORTED_MEDIA_TYPE
     );
 }
+
+/// No member: the test needs the pool on, never one of its accounts.
+struct EmptyPool;
+
+impl claude_code_proxy::pool::PoolSource for EmptyPool {
+    fn view(&self, _now_ms: i64) -> claude_code_proxy::pool::PoolView {
+        claude_code_proxy::pool::PoolView::default()
+    }
+}
+
+fn pool_app() -> axum::Router {
+    claude_code_proxy::server::app_with_pool(
+        Arc::new(Registry::with_default_alias()),
+        None,
+        plain_features(),
+        BackendSettings::defaults(),
+        Some(Arc::new(claude_code_proxy::pool::Pool::new(Arc::new(
+            EmptyPool,
+        )))),
+    )
+}
+
+fn from_peer(mut request: Request<Body>, peer: &str) -> Request<Body> {
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo::<std::net::SocketAddr>(
+            peer.parse().unwrap(),
+        ));
+    request
+}
+
+#[tokio::test]
+async fn the_account_pool_refuses_another_host() {
+    let request = from_peer(
+        post_json("/v1/messages", Some("127.0.0.1:18765")),
+        "192.0.2.7:50000",
+    );
+    let (status, body) = send_json_error(pool_app(), request).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["type"], "permission_error");
+    let health = from_peer(
+        Request::builder()
+            .uri("/healthz")
+            .body(Body::empty())
+            .unwrap(),
+        "[2001:db8::1]:50000",
+    );
+    assert_eq!(send(pool_app(), health).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_account_pool_serves_this_machine() {
+    for peer in ["127.0.0.1:50000", "[::1]:50000", "[::ffff:127.0.0.1]:50000"] {
+        let request = from_peer(post_json("/v1/messages", Some("127.0.0.1:18765")), peer);
+        // Past the guards, the malformed body is the handler's 400.
+        assert_eq!(
+            send(pool_app(), request).await,
+            StatusCode::BAD_REQUEST,
+            "{peer}"
+        );
+    }
+}

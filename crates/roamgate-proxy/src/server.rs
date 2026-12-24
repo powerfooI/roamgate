@@ -384,11 +384,36 @@ pub fn app_with_pool(
     } else {
         router
     };
-    router
+    let serves_pool = state.pool.is_some();
+    let router = router
         .fallback(fallback_handler)
         .with_state(state)
         .merge(backend::control_router(backends))
-        .layer(middleware::from_fn(request_guard))
+        .layer(middleware::from_fn(request_guard));
+    if serves_pool {
+        router.layer(middleware::from_fn(pool_peer_guard))
+    } else {
+        router
+    }
+}
+
+/// Roamgate's pool serves the user's own Claude accounts, with no key of
+/// the client's: only this machine may use it, whatever address the proxy
+/// was told to bind. A request from another host is refused before any
+/// route sees it.
+async fn pool_peer_guard(request: Request<Body>, next: Next) -> Response {
+    let remote = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .is_some_and(|axum::extract::ConnectInfo(peer)| !peer.ip().to_canonical().is_loopback());
+    if remote {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "permission_error",
+            "Roamgate's account pool serves local connections only",
+        );
+    }
+    next.run(request).await
 }
 
 /// Hosts a local client may address the proxy by. Any other Host header means
