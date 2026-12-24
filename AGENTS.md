@@ -69,11 +69,12 @@ abstractions.
 
 Do not use the middle dot (U+00B7) as a separator in project-generated text,
 the website, or documentation. This includes HTML entities and Unicode
-escapes. Use ` | ` between parallel details, ` / ` for hierarchy, and ` - `
-before a title suffix. Use commas for lists, parentheses for extra context,
-and words for counts such as `3 open of 4`. Keep tests and contract examples
-in sync with the displayed text. Preserve raw external input and support
-for older labels in parsers and compatibility fixtures.
+escapes. Use `|` between parallel details, `/` for hierarchy, and `-` before
+a title suffix. Put a space on each side of these separators. Use commas
+for lists, parentheses for extra context, and words for counts such as
+`3 open of 4`. Keep tests and contract examples in sync with the displayed
+text. Preserve raw external input and support for older labels in parsers
+and compatibility fixtures.
 
 ## Documentation Guidelines
 
