@@ -73,9 +73,13 @@ jobs:
       # The server embeds the web app.
       - run: bun run build:web
       - name: Install Rust
+        # Rebuild v0.9.0 with the toolchain that checked its release PR.
+        # Clippy 1.101 started flagging the test module order in that tag.
+        env:
+          RUST_VERSION: ${{ inputs.release_tag == 'v0.9.0' && '1.100.1' || 'stable' }}
         run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup default "$RUST_VERSION"
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         id: tools
         with:
