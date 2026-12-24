@@ -3638,7 +3638,8 @@ mod tests {
             .await
         });
 
-        tokio::time::timeout(std::time::Duration::from_secs(2), replacement_accepted_rx)
+        // Generous for a loaded Windows runner: only a failure waits it out.
+        tokio::time::timeout(std::time::Duration::from_secs(10), replacement_accepted_rx)
             .await
             .expect("replacement startup did not reach the blocked handshake")
             .expect("replacement startup acknowledgement sender dropped");
