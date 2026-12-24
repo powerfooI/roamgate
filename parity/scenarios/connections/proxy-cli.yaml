@@ -27,4 +27,7 @@ steps:
       "${SERVER_BIN}" proxy serve --no-monitor --port "$(cat "${ROOT}/port")"
     within_ms: 20000
     expect:
-      { exit: 1, stderr_contains: "another proxy already listens on 127.0.0.1:" }
+      {
+        exit: 1,
+        stderr_contains: "another proxy already listens on 127.0.0.1:",
+      }
