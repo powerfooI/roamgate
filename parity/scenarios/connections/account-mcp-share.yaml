@@ -8,6 +8,9 @@ description: >
   the new login, its own sign-in untouched. A session directory whose
   Claude Code saved a refreshed MCP login alone over its link gives that
   login back to its account and on to the other, and is linked again.
+# The accounts' directories in ~/.config and the session directories'
+# links (session_dir.rs make_link) are Unix only.
+platforms: [linux, macos]
 server:
   env:
     ROAMGATE_TEST_CLAUDE_STORE: files

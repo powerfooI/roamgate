@@ -1,0 +1,30 @@
+name: roamgate proxy prints its version, and serve refuses a port another proxy answers on outside a handover
+family: agent_profile
+description: >
+  `roamgate proxy version` prints the proxy's version. `roamgate proxy
+  serve` on a port something already answers on is refused: only the
+  supervisor's handover (ROAMGATE_PROXY_HANDOVER, unset here) lets two
+  proxies share the port, so a second proxy started by hand never splits
+  the first one's requests.
+# The listener is a python3 one-liner run by the POSIX shell.
+platforms: [linux, macos]
+covers: [env:ROAMGATE_PROXY_HANDOVER]
+server:
+  start: false
+  herdr: false
+steps:
+  - cli: [proxy, version]
+    expect: { exit: 0, stdout_contains: "claude-code-proxy " }
+  - spawn: listener
+    command: >
+      exec python3 -c 'import os, socket, sys;
+      s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8);
+      open(sys.argv[1] + ".part", "w").write(str(s.getsockname()[1]));
+      os.rename(sys.argv[1] + ".part", sys.argv[1]);
+      [s.accept()[0].close() for _ in iter(int, 1)]' "${ROOT}/port"
+  - wait_file: "${ROOT}/port"
+  - sh: >
+      "${SERVER_BIN}" proxy serve --no-monitor --port "$(cat "${ROOT}/port")"
+    within_ms: 20000
+    expect:
+      { exit: 1, stderr_contains: "another proxy already listens on 127.0.0.1:" }
