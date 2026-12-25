@@ -653,6 +653,7 @@ fn terminal_bridge(
     let creation_herdr = herdr.clone();
     let relay_herdr = herdr.clone();
     let relay_clock = cx.clock.clone();
+    let history_herdr = herdr.clone();
     TerminalBridge::new(BridgeOptions {
         connection_id: id.to_owned(),
         generation,
@@ -734,6 +735,30 @@ fn terminal_bridge(
             },
         ))),
         sink: Arc::new(Sink(layer.clone())),
+        read_history: Some(Arc::new(move |terminal, lines| {
+            let herdr = history_herdr.clone();
+            Box::pin(async move {
+                let pane = herdr
+                    .pane_of(&terminal)
+                    .await
+                    .ok_or_else(|| "terminal has no pane".to_owned())?;
+                let result = herdr
+                    .call(
+                        "pane.read",
+                        json!({
+                            "pane_id": pane,
+                            "source": "recent",
+                            "format": "ansi",
+                            "strip_ansi": false,
+                            "lines": lines,
+                        }),
+                        5000,
+                        false,
+                    )
+                    .await?;
+                Ok(result["read"].clone())
+            })
+        })),
         confirm_relay_resize: Some(Arc::new(move |cols, rows, pane| {
             let (herdr, clock) = (relay_herdr.clone(), relay_clock.clone());
             Box::pin(async move {

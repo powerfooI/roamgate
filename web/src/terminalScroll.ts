@@ -95,3 +95,56 @@ export function terminalCellAtPoint(
 export function terminalCellAt(term: Terminal, e: WheelEvent) {
   return terminalCellAtPoint(term, e.clientX, e.clientY);
 }
+
+type FrameScheduler = {
+  request: (callback: () => void) => number;
+  cancel: (handle: number) => void;
+};
+
+const animationFrames: FrameScheduler = {
+  request: (callback) => requestAnimationFrame(callback),
+  cancel: (handle) => cancelAnimationFrame(handle),
+};
+
+/**
+ * Sends a burst of wheel events as one scroll per animation frame. A trackpad
+ * fires a wheel event every few milliseconds, and each scroll makes the
+ * endpoint repaint the whole pane: summing a frame's lines keeps the distance
+ * scrolled while sending, and painting, once per frame. A change of direction
+ * sends what was gathered at once, so the two never cancel out.
+ */
+export function createWheelScrollBatcher<Cell>(
+  send: (scroll: TerminalWheelScroll, cell: Cell) => void,
+  frames: FrameScheduler = animationFrames,
+) {
+  let pending: { scroll: TerminalWheelScroll; cell: Cell } | null = null;
+  let handle: number | null = null;
+  const flush = () => {
+    if (handle !== null) frames.cancel(handle);
+    handle = null;
+    const next = pending;
+    pending = null;
+    if (next) send(next.scroll, next.cell);
+  };
+  return {
+    add(scroll: TerminalWheelScroll, cell: Cell) {
+      if (pending && pending.scroll.direction !== scroll.direction) flush();
+      pending = pending
+        ? {
+            scroll: {
+              ...pending.scroll,
+              lines: pending.scroll.lines + scroll.lines,
+            },
+            cell,
+          }
+        : { scroll, cell };
+      if (handle === null) handle = frames.request(flush);
+    },
+    flush,
+    cancel() {
+      if (handle !== null) frames.cancel(handle);
+      handle = null;
+      pending = null;
+    },
+  };
+}

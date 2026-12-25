@@ -273,6 +273,9 @@ export function TerminalComposer({
   const vimKeys = vimKeysProp ?? vimSetting;
   const vimHostRef = useRef<HTMLDivElement | null>(null);
   const vimHandleRef = useRef<ComposerVimHandle | null>(null);
+  // The latest measures, for observers that outlive a keystroke.
+  const measureTextareaRef = useRef(() => {});
+  const measureVimRef = useRef(() => {});
   const editorField = () =>
     typingField(textareaRef.current, vimHostRef.current);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -425,20 +428,31 @@ export function TerminalComposer({
         Number.parseFloat(style.paddingBottom);
       if (/\r|\n/.test(text) || contentHeight > oneRow + 1) setExpanded(true);
     };
+    measureTextareaRef.current = measure;
     measure();
-    // Keyboard/viewport rotation and UI scaling can introduce a soft wrap
-    // without changing the draft. Do not refocus or replace the editor.
-    if (typeof ResizeObserver === "undefined") return;
+  }, [text, mode, open, editorFocused, expanded]);
+  // Keyboard/viewport rotation and UI scaling can introduce a soft wrap
+  // without changing the draft. Do not refocus or replace the editor. One
+  // observer for the box: made again on each keystroke, it measured the
+  // page once more for every key.
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (
+      !textarea ||
+      mode !== "composer" ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
     let measuredWidth = textarea.getBoundingClientRect().width;
     const observer = new ResizeObserver(() => {
       const width = textarea.getBoundingClientRect().width;
       if (width === measuredWidth) return;
       measuredWidth = width;
-      measure();
+      measureTextareaRef.current();
     });
     observer.observe(textarea);
     return () => observer.disconnect();
-  }, [text, mode, open, editorFocused, expanded]);
+  }, [mode, open, vimKeys]);
 
   // The Vim box sizes itself; it expands as the plain box does, once its
   // draft takes more than a row while it is being edited.
@@ -457,12 +471,17 @@ export function TerminalComposer({
       if (/\r|\n/.test(text) || content.scrollHeight > oneRow + 1)
         setExpanded(true);
     };
+    measureVimRef.current = measure;
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+  }, [text, mode, open, editorFocused, expanded]);
+  useEffect(() => {
+    const host = vimHostRef.current;
+    if (!host || mode !== "composer" || typeof ResizeObserver === "undefined")
+      return;
+    const observer = new ResizeObserver(() => measureVimRef.current());
     observer.observe(host);
     return () => observer.disconnect();
-  }, [text, mode, open, editorFocused, expanded]);
+  }, [mode, open, vimKeys]);
 
   // Restore the shared selection after a programmatic insertion. The shared
   // value belongs to the draft key, so an upload started by an older mount can

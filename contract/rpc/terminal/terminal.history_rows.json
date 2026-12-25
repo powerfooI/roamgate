@@ -1,0 +1,35 @@
+{
+  "method": "terminal.history_rows",
+  "family": "terminal",
+  "scope": "connection",
+  "handler": "crates/roamgate-http/src/terminal/bridge.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "number"
+      },
+      "terminal_id": {
+        "type": "string"
+      }
+    },
+    "required": ["terminal_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "number"
+      },
+      "text": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": ["lines", "text", "truncated"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}
