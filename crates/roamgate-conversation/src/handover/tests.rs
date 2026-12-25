@@ -613,9 +613,10 @@ async fn takes_over_a_session_a_background_conversation_holds() {
     let context = setup(Options {
         deps: Some(Box::new(move |deps| {
             let leases = deps.leases.clone();
-            deps.on_release_background = Some(Arc::new(move |pane| {
+            deps.on_release_background = Some(Arc::new(move |pane, _| {
                 noted.lock().unwrap().push(pane.to_owned());
                 leases.delete(pane);
+                true
             }));
         })),
         ..Options::default()
@@ -647,8 +648,9 @@ async fn waits_for_a_working_background_conversation_before_taking_over() {
             deps.exact_status = Some(Arc::new(|pane: &str| {
                 (pane == "w2:p9").then(|| "working".to_owned())
             }));
-            deps.on_release_background = Some(Arc::new(move |_| {
+            deps.on_release_background = Some(Arc::new(move |_, _| {
                 *noted.lock().unwrap() += 1;
+                true
             }));
         })),
         ..Options::default()

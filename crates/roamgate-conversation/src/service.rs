@@ -2109,14 +2109,22 @@ impl ConversationService {
             }
             {
                 let me = me.clone();
-                deps.on_release_background = Some(Arc::new(move |pane: &str| {
-                    if let Some(me) = me.upgrade() {
-                        me.log(
-                            "a background conversation lets its session go to another pane",
-                            json!({"pane": pane}),
-                        );
-                        me.pane_closed(pane);
+                deps.on_release_background = Some(Arc::new(move |pane, session_id| {
+                    let Some(me) = me.upgrade() else { return false };
+                    // A terminal probe cannot see a headless turn, queued input,
+                    // a pending permission prompt or background subagents.
+                    if let Some(session) = me.session(pane)
+                        && (session.session_id() != session_id
+                            || me.restart_refusal_of(pane, &session).is_some())
+                    {
+                        return false;
                     }
+                    me.log(
+                        "a background conversation lets its session go to another pane",
+                        json!({"pane": pane}),
+                    );
+                    me.pane_closed(pane);
+                    true
                 }));
             }
             {

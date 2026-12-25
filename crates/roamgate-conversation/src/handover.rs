@@ -84,6 +84,7 @@ pub type ExitDialogFn = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 pub type ResumeCommand = Arc<dyn Fn(&str, &[String], &dyn TerminalDriver) -> String + Send + Sync>;
 pub type TerminalTasks =
     Arc<dyn Fn(String, String) -> BoxFuture<'static, Result<usize, String>> + Send + Sync>;
+pub type ReleaseBackground = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 pub type ExitSwallowed =
     Arc<dyn Fn(String, String, i64) -> BoxFuture<'static, Result<bool, String>> + Send + Sync>;
 
@@ -116,7 +117,8 @@ pub struct HandoverDeps {
     pub on_pane_gone: Option<PaneFn>,
     /// A conversation that holds a session in the background (its pane
     /// shows something else) is let go: its process stops, its lease goes.
-    pub on_release_background: Option<PaneFn>,
+    /// Return false if the live session cannot be released yet.
+    pub on_release_background: Option<ReleaseBackground>,
     /// The background commands the pane's session still runs, from its
     /// transcript, asked when the footer cannot say: (pane, Herdr agent).
     pub terminal_tasks: Option<TerminalTasks>,
@@ -853,14 +855,24 @@ impl Handover {
             .exact_status
             .as_ref()
             .and_then(|exact| exact(&other_pane));
-        if matches!(status.as_deref(), Some("working" | "blocked")) {
+        self.guard()?;
+        // The owner may have changed during pane_exists or agent_get.
+        if !self.deps().leases.get(&other_pane).is_some_and(|lease| {
+            lease_str(&lease, "session_id") == Some(session_id)
+                && lease_str(&lease, "phase") == Some("conversation")
+        }) {
+            return Ok(Some(refuse("The other pane's conversation changed")));
+        }
+        if matches!(status.as_deref(), Some("working" | "blocked"))
+            || self
+                .deps()
+                .on_release_background
+                .as_ref()
+                .is_some_and(|release| !release(&other_pane, session_id))
+        {
             return Ok(Some(refuse(
                 "The session's background conversation is working; it is taken over once it is idle",
             )));
-        }
-        self.guard()?;
-        if let Some(release) = &self.deps().on_release_background {
-            release(&other_pane);
         }
         if self
             .deps()
