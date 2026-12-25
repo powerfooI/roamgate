@@ -1214,3 +1214,17 @@
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/*
+ * A phone's compositor redraws a backdrop blur on every frame the content
+ * under it scrolls: the pills stay over the chat, the board and the terminal
+ * for good, so a touch-only device gets a nearly opaque panel instead.
+ */
+@media (hover: none) and (pointer: coarse) {
+  :where(html[data-layout="mobile"])
+    :is(.mobile-nav, .mobile-terminal-controls) {
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

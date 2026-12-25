@@ -189,12 +189,18 @@ import {
   terminalEndpointViewportSize,
   terminalRelayViewportSize,
 } from "../terminalResize";
+import { TerminalLocalScroll } from "../terminalLocalScroll";
 import {
+  createWheelScrollBatcher,
   terminalCellAt,
   terminalCellAtPoint,
   terminalPageScroll,
   terminalWheelScroll,
 } from "../terminalScroll";
+import {
+  startWebglRenderer,
+  type TerminalRendererHandle,
+} from "../terminalRenderer";
 import { TerminalSelectionDragGuard } from "../terminalSelectionGuard";
 import {
   createEchoProbe,
@@ -798,8 +804,11 @@ export function TerminalView({
     : undefined;
   const chatShownRef = useRef(chatShown);
   chatShownRef.current = chatShown;
+  // Fits the terminal a chat kept from fitting, once it shows again.
+  const fitUncoveredRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (chatShown) termRef.current?.textarea?.blur();
+    else fitUncoveredRef.current?.();
   }, [chatShown]);
   const agentWorking =
     chatShown &&
@@ -1666,10 +1675,18 @@ export function TerminalView({
         }
       });
     });
+    // A wheel tick and the frame it brings back both invalidate links, and a
+    // repaint of the whole grid costs most of a frame's budget: repaint once
+    // per animation frame, after the frame's own write has redrawn its rows.
+    let linkRefreshFrame: number | null = null;
     const invalidateLinks = () => {
       retireTouchLink();
       linkRevisionRef.current++;
-      term.refresh(0, term.rows - 1);
+      if (linkRefreshFrame !== null) return;
+      linkRefreshFrame = requestAnimationFrame(() => {
+        linkRefreshFrame = null;
+        if (!terminalEffectDisposed) term.refresh(0, term.rows - 1);
+      });
     };
     const fit = new FitAddon();
     const clipboardProvider = createTerminalClipboardProvider({
@@ -1697,6 +1714,11 @@ export function TerminalView({
     term.loadAddon(new UnicodeGraphemesAddon());
     term.loadAddon(fit);
     term.open(container);
+    let renderer: TerminalRendererHandle | null = null;
+    void startWebglRenderer(term).then((handle) => {
+      if (terminalEffectDisposed) handle.dispose();
+      else renderer = handle;
+    });
     const compositionRepair = installTerminalCompositionRepair(term);
     if (isApplePlatform()) {
       term.element?.classList.add("xterm-apple-row-spacing-fix");
@@ -1837,7 +1859,10 @@ export function TerminalView({
         {
           accepts: (frame) => historySelection.accepts(frame),
           presented: (frame) => historySelection.presented(frame),
-          reset: () => historySelection.reset(),
+          reset: () => {
+            historySelection.reset();
+            localScroll.reset();
+          },
         },
       );
     const historySelection: TerminalHistorySelection =
@@ -1854,6 +1879,47 @@ export function TerminalView({
           store.notify({ kind: "info", message, autoDismissMs: 8000 }),
       });
     endpointPresentationRef.current = endpointPresentation;
+    // The history's tail, read once, scrolls without a server round trip.
+    const localScroll = new TerminalLocalScroll({
+      fetch: () => {
+        const terminalId = desiredTerminalRef.current;
+        if (!terminalId || !connectionClient.isCurrent())
+          return Promise.resolve("");
+        return connectionClient
+          .call("terminal.history_rows", { terminal_id: terminalId })
+          .then((result) =>
+            typeof (result as { text?: unknown })?.text === "string"
+              ? (result as { text: string }).text
+              : "",
+          )
+          .catch((error: unknown) => {
+            const message = String((error as Error)?.message ?? error);
+            // An older server, or a legacy terminal: stop asking.
+            if (
+              /unknown terminal method|not available|endpoint terminal/.test(
+                message,
+              )
+            )
+              return null;
+            throw error;
+          });
+      },
+      paint: (ansi) => {
+        // Keep the displayed frame in sync so a return to the original
+        // viewport writes it again and local rows never use its link token.
+        if (!terminalEffectDisposed) endpointPresentation.update(ansi, false);
+      },
+      visibleText: () => {
+        const buffer = term.buffer.active;
+        const rows: string[] = [];
+        for (let i = 0; i < term.rows; i++)
+          rows.push(
+            buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? "",
+          );
+        return rows;
+      },
+      now: () => performance.now(),
+    });
     const selectionChange = term.onSelectionChange(() => {
       if (
         !endpointPresentation.selectionDrag &&
@@ -1864,6 +1930,7 @@ export function TerminalView({
       endpointPresentation.flush();
     });
     const selectionResize = term.onResize(() => {
+      localScroll.reset();
       invalidateLinks();
       linkReadyRef.current = false;
       latestLinkFrame = undefined;
@@ -1901,17 +1968,33 @@ export function TerminalView({
       setTerminalLoading(false);
       setTerminalAttachError("");
       if (typeof t.mouse_reporting === "boolean") {
+        const history = t.history;
+        const mouseReporting = t.mouse_reporting;
+        const present = () => {
+          endpointPresentation.update(
+            text,
+            mouseReporting,
+            { cols: t.width, rows: t.height },
+            history,
+            t.link_frame,
+          );
+        };
+        if (
+          !localScroll.frame(
+            history && !t.mouse_reporting ? history : undefined,
+            { cols: t.width, rows: t.height },
+            present,
+          )
+        )
+          return;
+        if (
+          history &&
+          !t.mouse_reporting &&
+          history.top + history.rows < history.total
+        )
+          localScroll.prefetch();
         term.options.macOptionClickForcesSelection = true;
-        endpointPresentation.update(
-          text,
-          t.mouse_reporting,
-          {
-            cols: t.width,
-            rows: t.height,
-          },
-          t.history,
-          t.link_frame,
-        );
+        present();
       } else {
         endpointPresentation.updateIncremental(text, () => {
           touchSelection.reset();
@@ -2044,7 +2127,16 @@ export function TerminalView({
     window.addEventListener(LAYOUT_CHANGE_EVENT, applyDensity);
 
     let selectionBounds = container.getBoundingClientRect();
-    const ro = new ResizeObserver(() => {
+    // Fits only a box of a new size: the observer already batches a frame's
+    // changes into one call, and fitting there, before paint, keeps the
+    // resize and its repaint in that frame. Under a chat the box still
+    // follows the phone's bottom bar, which grows a line at a time as its
+    // composer wraps: fitting there reflowed and repainted a terminal nobody
+    // sees, and resized the pane, on each of those keystrokes. The terminal
+    // fits once the chat leaves it.
+    let fitCovered = false;
+    let fittedBox: { width: number; height: number } | null = null;
+    const fitBox = () => {
       const bounds = container.getBoundingClientRect();
       if (
         bounds.width !== selectionBounds.width ||
@@ -2054,10 +2146,22 @@ export function TerminalView({
         setReviewSelection((current) => (current?.composing ? current : null));
       }
       selectionBounds = bounds;
+      fitCovered = chatShownRef.current;
+      if (fitCovered) return;
+      if (
+        fittedBox?.width === bounds.width &&
+        fittedBox.height === bounds.height
+      )
+        return;
       const size = fitVisibleTerminal();
       if (!size) return;
+      fittedBox = { width: bounds.width, height: bounds.height };
       resizeSync.schedule(size);
-    });
+    };
+    fitUncoveredRef.current = () => {
+      if (fitCovered) fitBox();
+    };
+    const ro = new ResizeObserver(fitBox);
     ro.observe(container);
 
     const sendText = (text: string) => {
@@ -3128,6 +3232,19 @@ export function TerminalView({
     });
     document.addEventListener("mousemove", onDocumentMouseMove);
 
+    const wheelScroll = createWheelScrollBatcher<{
+      terminalId: string;
+      cell: ReturnType<typeof terminalCellAt>;
+    }>((scroll, { terminalId, cell }) => {
+      if (terminalEffectDisposed || !connectionClient.isCurrent()) return;
+      connectionClient
+        .call("terminal.scroll", {
+          terminal_id: terminalId,
+          ...scroll,
+          ...cell,
+        })
+        .catch(() => {});
+    });
     const onWheel = (e: WheelEvent) => {
       if (replayingWheel) return;
       invalidateLinks();
@@ -3195,13 +3312,20 @@ export function TerminalView({
         )
       )
         return;
-      connectionClient
-        .call("terminal.scroll", {
-          terminal_id: terminalId,
-          ...scroll,
-          ...terminalCellAt(term, e),
-        })
-        .catch(() => {});
+      if (
+        endpointPresentation.mouseReporting === false &&
+        !term.hasSelection() &&
+        !historySelection.active
+      )
+        localScroll.scroll(scroll.direction, scroll.lines, {
+          cols: term.cols,
+          rows: term.rows,
+        });
+      // The server's view follows, so live frames resume where this shows.
+      wheelScroll.add(scroll, {
+        terminalId,
+        cell: terminalCellAt(term, e),
+      });
       e.preventDefault();
       e.stopPropagation();
     };
@@ -3446,6 +3570,7 @@ export function TerminalView({
       unregisterConnectionDisposer();
       window.removeEventListener(LAYOUT_CHANGE_EVENT, applyDensity);
       ro.disconnect();
+      fitUncoveredRef.current = null;
       resizeSync.dispose();
       resizeSyncRef.current = null;
       attachWatchdogRef.current?.cancel();
@@ -3530,6 +3655,10 @@ export function TerminalView({
           .catch(() => null);
       }
       compositionRepair.dispose();
+      wheelScroll.cancel();
+      localScroll.reset();
+      if (linkRefreshFrame !== null) cancelAnimationFrame(linkRefreshFrame);
+      renderer?.dispose();
       term.dispose();
       termRef.current = null;
       setTermInstance(null);

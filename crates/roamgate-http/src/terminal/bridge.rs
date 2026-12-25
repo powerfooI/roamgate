@@ -75,6 +75,11 @@ pub type FormatError = Arc<dyn Fn(&str) -> String + Send + Sync>;
 pub type Validate = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 /// Checks a creation's directory again right before Herdr is asked.
 pub type ValidatePath = Arc<dyn Fn() -> BoxFuture<Result<(), String>> + Send + Sync>;
+/// Reads the last `lines` rows of a terminal's history, coloured, without
+/// moving any viewer's view (Herdr's `pane.read`, source recent, ANSI).
+pub type ReadHistory = Arc<dyn Fn(String, u64) -> BoxFuture<Result<Value, String>> + Send + Sync>;
+/// The most rows a history read returns (Herdr caps `pane.read` there).
+pub const HISTORY_READ_MAX_LINES: u64 = 1000;
 
 /// What a generation gives its bridge (createTerminalBridge's args).
 pub struct BridgeOptions {
@@ -100,6 +105,8 @@ pub struct BridgeOptions {
     pub create_empty_workspace: Option<EmptyWorkspaceCreator>,
     pub sink: Arc<dyn TerminalSink>,
     pub confirm_relay_resize: Option<ConfirmRelayResize>,
+    /// The tail of a terminal's history, for the browser's local scrolling.
+    pub read_history: Option<ReadHistory>,
     /// `ROAMGATE_DISABLE_ENDPOINT=1`.
     pub disable_endpoint: bool,
     pub format_error: FormatError,
@@ -2490,6 +2497,32 @@ impl TerminalBridge {
                     }),
                 );
                 Ok(json!({"ok": true}))
+            }
+            "terminal.history_rows" => {
+                // The tail of the history, coloured, for the browser to
+                // scroll through locally; nobody's view moves.
+                let (Some((_, stream)), Some(terminal)) = (stream, requested) else {
+                    return Err(no_terminal());
+                };
+                if stream.endpoint().is_none() {
+                    return Err("history rows need an endpoint terminal".to_owned());
+                }
+                let Some(read) = self.options().read_history.clone() else {
+                    return Err("history rows are not available on this connection".to_owned());
+                };
+                let lines = params
+                    .get("lines")
+                    .and_then(Value::as_f64)
+                    .filter(|lines| lines.is_finite() && *lines >= 1.0)
+                    .map_or(HISTORY_READ_MAX_LINES, |lines| {
+                        (lines as u64).min(HISTORY_READ_MAX_LINES)
+                    });
+                let read = read(terminal, lines).await?;
+                Ok(json!({
+                    "text": read.get("text").and_then(Value::as_str).unwrap_or_default(),
+                    "truncated": read.get("truncated").and_then(Value::as_bool).unwrap_or(false),
+                    "lines": lines,
+                }))
             }
             "terminal.scroll" => {
                 let Some((id, stream)) = stream else {

@@ -6,9 +6,9 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
-## 1.139
+## 1.140
 
-inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 - Install notes. Agent socket `phone_run` install takes `notes` (what is
   new, plain text lines, 500 characters at most), `commit` (the revision
@@ -25,9 +25,9 @@ inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42
   install` `--notes`, `--commit` and `--repo`. Vectors in
   `contract/vectors/phone-install-notes.json`. Family: phone.
 
-## 1.138
+## 1.139
 
-inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 - New CLI command `roamgate notify --title T [--body B] [--url URL]
   [--tag TAG] [--json]` and agent socket command `script_notify {title,
@@ -43,9 +43,9 @@ inventory: b42b0b04525c0c91c4ae4ce0615295c56946eb7cf0386cc4c375652acc2fdc42
   service worker now opens any https link a notification carries, not
   only YouTube's. Family: notifications.
 
-## 1.137
+## 1.138
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
 
 A handover to conversation mode takes over a session another conversation
 holds in the background instead of refusing it.
@@ -61,9 +61,9 @@ holds in the background instead of refusing it.
   owns this session in pane <pane>; switch it back to the terminal there
   first`. Family: conversation.
 
-## 1.136
+## 1.137
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
 
 A subagent whose spawn failed keeps what it was asked. Family: agents.
 
@@ -73,9 +73,9 @@ A subagent whose spawn failed keeps what it was asked. Family: agents.
   beside its `summary` (the call's error). The web shows both, with the
   task's type, in place of an empty conversation.
 
-## 1.135
+## 1.136
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
 
 The agent switcher asks the host again before it refuses.
 
@@ -93,6 +93,18 @@ The agent switcher asks the host again before it refuses.
   runs as one `sh -c` line, so a login shell that is not POSIX (fish) tells
   too; a probe whose shell failed (the session's folder gone, a shell
   error) says null, never not installed. Family: agent_chat.
+
+## 1.135
+
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
+
+- New `terminal.history_rows` (`terminal_id`, optional `lines`, at most
+  1000): the last rows of an attached endpoint terminal's history, coloured
+  (`text`, rows separated by newlines), read through Herdr's `pane.read`
+  (source `recent`, format `ansi`) without moving anybody's view. The
+  browser keeps them and scrolls through them locally, while its
+  `terminal.scroll` still moves the pane's view. A legacy terminal is
+  refused. Family: terminal.
 
 ## 1.134
 
