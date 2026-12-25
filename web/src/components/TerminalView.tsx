@@ -1859,7 +1859,10 @@ export function TerminalView({
         {
           accepts: (frame) => historySelection.accepts(frame),
           presented: (frame) => historySelection.presented(frame),
-          reset: () => historySelection.reset(),
+          reset: () => {
+            historySelection.reset();
+            localScroll.reset();
+          },
         },
       );
     const historySelection: TerminalHistorySelection =
@@ -1902,7 +1905,9 @@ export function TerminalView({
           });
       },
       paint: (ansi) => {
-        if (!terminalEffectDisposed) term.write(ansi);
+        // Keep the displayed frame in sync so a return to the original
+        // viewport writes it again and local rows never use its link token.
+        if (!terminalEffectDisposed) endpointPresentation.update(ansi, false);
       },
       visibleText: () => {
         const buffer = term.buffer.active;
@@ -1964,10 +1969,21 @@ export function TerminalView({
       setTerminalAttachError("");
       if (typeof t.mouse_reporting === "boolean") {
         const history = t.history;
+        const mouseReporting = t.mouse_reporting;
+        const present = () => {
+          endpointPresentation.update(
+            text,
+            mouseReporting,
+            { cols: t.width, rows: t.height },
+            history,
+            t.link_frame,
+          );
+        };
         if (
           !localScroll.frame(
             history && !t.mouse_reporting ? history : undefined,
             { cols: t.width, rows: t.height },
+            present,
           )
         )
           return;
@@ -1978,16 +1994,7 @@ export function TerminalView({
         )
           localScroll.prefetch();
         term.options.macOptionClickForcesSelection = true;
-        endpointPresentation.update(
-          text,
-          t.mouse_reporting,
-          {
-            cols: t.width,
-            rows: t.height,
-          },
-          t.history,
-          t.link_frame,
-        );
+        present();
       } else {
         endpointPresentation.updateIncremental(text, () => {
           touchSelection.reset();
@@ -3649,6 +3656,7 @@ export function TerminalView({
       }
       compositionRepair.dispose();
       wheelScroll.cancel();
+      localScroll.reset();
       if (linkRefreshFrame !== null) cancelAnimationFrame(linkRefreshFrame);
       renderer?.dispose();
       term.dispose();

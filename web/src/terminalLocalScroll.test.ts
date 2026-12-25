@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
   alignHistory,
   historyRows,
@@ -127,6 +127,34 @@ describe("TerminalLocalScroll", () => {
     expect(h.local.frame({ ...bottom, top: 990 }, { cols: 80, rows: 10 })).toBe(
       true,
     );
+  });
+
+  test("a quiet shell restores the latest server frame unless reset", async () => {
+    jest.useFakeTimers();
+    try {
+      const h = harness(bottom, rowsOf(1000));
+      h.local.prefetch();
+      await h.settle();
+      const size = { cols: 80, rows: 10 };
+      const shown: number[] = [];
+      const frame = (top: number) =>
+        h.local.frame({ ...bottom, top }, size, () => shown.push(top));
+      frame(990);
+      h.local.scroll("up", 5, size);
+      expect(frame(989)).toBe(false);
+      expect(frame(987)).toBe(false);
+      jest.advanceTimersByTime(LOCAL_SCROLL_HOLD_MS - 1);
+      expect(shown).toEqual([]);
+      jest.advanceTimersByTime(1);
+      expect(shown).toEqual([987]);
+      expect(h.local.local).toBe(false);
+      h.local.scroll("up", 1, size);
+      h.local.reset();
+      jest.advanceTimersByTime(LOCAL_SCROLL_HOLD_MS);
+      expect(shown).toEqual([987]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("new output empties the cache", async () => {

@@ -108,6 +108,9 @@ export class TerminalLocalScroll {
   private unavailable = false;
   private localTop: number | null = null;
   private localAt = 0;
+  private restore?: () => void;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private generation = 0;
   history: LocalScrollHistory | null = null;
 
   constructor(private deps: LocalScrollDeps) {}
@@ -122,12 +125,23 @@ export class TerminalLocalScroll {
     return this.localTop !== null;
   }
 
+  private release(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.localTop = null;
+  }
+
   /** Forgets the cache (detach, resize, another terminal). */
   reset(): void {
+    this.generation++;
+    this.restore = undefined;
+    this.history = null;
+    this.fetching = false;
+    this.unavailable = false;
     this.rows = null;
     this.cacheTotal = -1;
     this.cacheCols = -1;
-    this.localTop = null;
+    this.release();
     this.failedTotal = -1;
   }
 
@@ -138,12 +152,13 @@ export class TerminalLocalScroll {
   frame(
     history: LocalScrollHistory | undefined,
     size: { cols: number; rows: number },
+    restore?: () => void,
   ): boolean {
     if (!history) {
-      this.history = null;
       this.reset();
       return true;
     }
+    this.restore = restore;
     this.history = history;
     if (
       this.rows &&
@@ -151,6 +166,7 @@ export class TerminalLocalScroll {
     ) {
       // New output or a reflow moves every row: read again when needed.
       this.rows = null;
+      this.release();
     }
     if (this.localTop === null) return true;
     const sizeChanged =
@@ -160,7 +176,7 @@ export class TerminalLocalScroll {
       sizeChanged ||
       this.deps.now() - this.localAt > LOCAL_SCROLL_HOLD_MS
     ) {
-      this.localTop = null;
+      this.release();
       return true;
     }
     return false;
@@ -193,7 +209,7 @@ export class TerminalLocalScroll {
     const start = next - this.base;
     if (start < 0) {
       // Above the cached tail: the server's view takes over again.
-      this.localTop = null;
+      this.release();
       return false;
     }
     // Rows past the read's end are blank rows it left out.
@@ -202,6 +218,15 @@ export class TerminalLocalScroll {
     );
     this.localTop = next;
     this.localAt = this.deps.now();
+    // A clamped or cancelled scroll can leave the shell quiet. The final
+    // server frame must win even when no more frames arrive.
+    clearTimeout(this.timer);
+    if (this.restore) {
+      this.timer = setTimeout(() => {
+        this.release();
+        this.restore?.();
+      }, LOCAL_SCROLL_HOLD_MS);
+    }
     return true;
   }
 
@@ -214,12 +239,14 @@ export class TerminalLocalScroll {
     const history = this.history;
     if (!history || this.fetching || this.unavailable) return;
     if (this.failedTotal === history.total) return;
+    const generation = this.generation;
     this.fetching = true;
     const total = history.total;
     const cols = history.cols;
     this.deps
       .fetch()
       .then((text) => {
+        if (generation !== this.generation) return;
         this.fetching = false;
         const now = this.history;
         if (text === null) {
@@ -240,6 +267,7 @@ export class TerminalLocalScroll {
         this.cacheCols = cols;
       })
       .catch(() => {
+        if (generation !== this.generation) return;
         this.fetching = false;
         this.failedTotal = total;
       });
