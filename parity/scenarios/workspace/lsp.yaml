@@ -6,19 +6,27 @@ description: >
   lsp.definition, lsp.references, lsp.hover and lsp.symbols relay its
   answers with paths relative to the checkout and each location's line;
   a file with no language server, a path outside the checkout and a
-  missing position are refused. Once lspmux is configured and not
-  running, the server fails with that reason and is not started directly.
+  missing position are refused. A review's diff asks in another repository
+  of the workspace (`root`, a pane's) with the line it shows (`text`): a
+  line that differs from the server's file is not known to it, and
+  lsp.status gives that checkout's HEAD when asked. Once lspmux is
+  configured and not running, the server fails with that reason and is
+  not started directly.
 # The fake rust-analyzer is a Python script, which Windows does not start
 # as a program.
 platforms: [linux, macos]
 server:
   env:
     ROAMGATE_LSP_PATH: "${ROOT}/lspbin"
-    ROAMGATE_LSP_TRUSTED_CHECKOUTS: "${ROOT}/repo"
+    # The review's other repository is trusted on its own.
+    ROAMGATE_LSP_TRUSTED_CHECKOUTS: "${ROOT}/repo:${ROOT}/other"
   herdr:
     workspaces: [{ workspace_id: w1, label: repo }]
     panes:
-      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+      [
+        { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true },
+        { pane_id: p2, workspace_id: w1, cwd: "${ROOT}/other" },
+      ]
 steps:
   - sh: |
       mkdir -p repo/src lspbin && cd repo && git init -q &&
@@ -26,6 +34,9 @@ steps:
       printf 'pub fn hello() {\n    println!("hi");\n}\n' > src/lib.rs &&
       printf 'fn main() {\n    demo::hello();\n}\n' > src/main.rs &&
       printf 'notes\n' > README.md && git add -A && git commit -qm init &&
+      mkdir -p ../other/src && cp Cargo.toml ../other/ && cp src/main.rs ../other/src/ &&
+      git -C ../other init -q && git -C ../other add -A &&
+      git -C ../other -c user.name=t -c user.email=t@t commit -qm other &&
       cat > ../lspbin/rust-analyzer <<'PY' && chmod +x ../lspbin/rust-analyzer
       #!/usr/bin/env python3
       import json, sys
@@ -119,6 +130,43 @@ steps:
   - call: lsp.status
     params: { workspace_id: w1, path: README.md }
     reply: { state: unavailable }
+  # A review of another repository of the workspace: its line checked.
+  - call: lsp.status
+    params:
+      {
+        workspace_id: w1,
+        root: "${ROOT}/other",
+        path: src/main.rs,
+        start: true,
+        head: true,
+      }
+    reply: { server: rust-analyzer, root: "", head: "{{any}}" }
+  - call: lsp.hover
+    params:
+      {
+        workspace_id: w1,
+        root: "${ROOT}/other",
+        path: src/main.rs,
+        line: 1,
+        character: 12,
+        text: "    demo::hello();",
+      }
+    reply:
+      hover: { kind: markdown, value: "```rust\npub fn hello()\n```\nSays hi." }
+  - call: lsp.definition
+    params:
+      {
+        workspace_id: w1,
+        root: "${ROOT}/other",
+        path: src/main.rs,
+        line: 1,
+        character: 12,
+        text: "    demo::bye();",
+      }
+    error: { message: "{{contains:not known to the language server}}" }
+  - call: lsp.status
+    params: { workspace_id: w1, root: /tmp, path: src/main.rs }
+    error: "{{any}}"
   - call: lsp.definition
     params: { workspace_id: w1, path: ../../etc/passwd, line: 0, character: 0 }
     error: "{{any}}"

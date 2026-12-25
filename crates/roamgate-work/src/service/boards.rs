@@ -5,6 +5,7 @@
 //! a subproject of the workspace whose folder holds it.
 
 use super::*;
+use crate::model::WorkPin;
 
 /// How deep a workspace's outer workspaces are followed for its parent.
 const OUTER_DEPTH: usize = 6;
@@ -163,6 +164,7 @@ fn placed_from(connection_id: &str, workspace: &Workspace, panes: &[Pane]) -> Op
     Some(Placed {
         place: WorkPlace {
             connection_id: connection_id.to_owned(),
+            workspace_id: workspace.workspace_id.clone(),
             label,
             paths,
             pane_ids: own.iter().map(|pane| pane.pane_id.clone()).collect(),
@@ -222,6 +224,31 @@ impl WorkService {
             .filter_map(|workspace| placed_from(connection_id, workspace, &panes))
             .collect();
         Some((panes, all))
+    }
+
+    /// A workspace to pin to a project: its id and label on its
+    /// connection, which must know it now.
+    pub(super) async fn workspace_pin(
+        &self,
+        connection_id: &str,
+        workspace_id: &str,
+    ) -> WorkResult<WorkPin> {
+        let Some((_, placed)) = self.placed_on(connection_id).await else {
+            return Err(WorkError::with(
+                format!("{connection_id} does not answer: pin the workspace once it is connected"),
+                "unavailable",
+            ));
+        };
+        let Some(found) = placed.iter().find(|each| each.workspace_id == workspace_id) else {
+            return Err(WorkError::not_found(format!(
+                "no workspace {workspace_id} on {connection_id}"
+            )));
+        };
+        Ok(WorkPin {
+            connection_id: connection_id.to_owned(),
+            workspace_id: workspace_id.to_owned(),
+            label: found.place.label.clone(),
+        })
     }
 
     /// `work_list {boards: true}`: every live workspace of every connection
@@ -563,6 +590,7 @@ impl WorkService {
                 tags: None,
                 coordinator: coordinator.map(|session| WorkCoordinator { session }),
                 parent,
+                workspaces: Vec::new(),
             };
             saves.push(project.clone());
             Some(PlaceBoard {

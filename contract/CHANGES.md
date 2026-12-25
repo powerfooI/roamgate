@@ -6,6 +6,111 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.146
+
+inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac
+
+- A branch's own commits counted, and listed on demand.
+  `bridge.work.branch` takes `commits` (default true; false: count
+  them without listing them); its `stack` carries `count` (its own
+  commits, merges left out) and `commits` only when listed. Merge
+  commits are neither counted nor listed. The default branch, when its
+  tip is not in the branch's first-parent history (merged back in, or
+  moved on), is as far as the first commit of that history it reaches,
+  so a branch that merges main back in sits on main, not on an old
+  branch at a commit of main's below its fork. The board's item shows
+  the count and lists the commits once it is tapped. New asset
+  `sh/branch-distance.sh`. Family: work.
+
+## 1.145
+
+inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac
+
+- Branch links in a stack. A work item's `branch` link takes an optional
+  `base` (the branch it sits on; given again in `add_links`, it replaces
+  the link's). New `bridge.work.branch {item, link}`: the link's checkout
+  and the branch as it is now (`stack`: `{branch, headSha, base,
+  baseFrom, commits, more?}`, null when its checkout cannot say), its base
+  the link's while it is a branch there, else the nearest local branch
+  below its tip (the default branch's remote-tracking ref counting too),
+  else the default branch; its own commits newest first, 50 at most. The
+  board's item shows them, read again while shown, and a Review action on
+  its card and detail. `review.open` with `head` takes `base` too, and
+  compares the branch with that same stack base rather than the default
+  branch; the review records `stack: {asked?}`, is the one review of that
+  branch (opening it again with another base moves it, comments with it),
+  and its `state`, `diff` and `commits` reads move it to the branch's base
+  of the moment when its stack moved (every 5 s at most). Core channel:
+  `work.branch_stack`, `review.host`'s `loadStackBase` and
+  `review.connection`'s `readStackBase`. Families: work, review.
+
+## 1.144
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+Every file of a checkout, for the Files viewer's fuzzy finder.
+
+- rpc `file.search` `mode: "paths"`: lists every file name (`git ls-files`,
+  tracked then untracked but not ignored, hidden ones with `show_hidden`)
+  with no query to match (`query` may be empty), cut at 50,000 instead of
+  100. Family: file.
+
+## 1.143
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+The review's diff asks the language servers. Family: lsp.
+
+- `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+  `lsp.symbols` take `root`: another repository of the workspace than its
+  checkout (authorized as git.diff's `root`), whose server answers for a
+  path relative to it.
+- `lsp.definition`, `lsp.references` and `lsp.hover` take `text`, the line
+  the caller shows at the position: when the server's file has another
+  text at that line, nothing is asked and the call fails with "this place
+  is not known to the language server: its file differs from the review
+  here".
+- `lsp.status` with `head: true` adds `head`, the checkout's HEAD commit.
+
+## 1.142
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+Roamgate's rules and skill put new tasks on the Work board first.
+Families: work, agents.
+
+- The "# Roamgate" rules every agent session receives (the Claude mod's
+  system prompt, maki's, AGY's) gain a first Work bullet before "Work
+  items you own": every task the agent starts or delegates (a request, a
+  subagent, a bug it fixes, a follow-up) gets its item with `work_add`
+  before or as the work starts, in Doing, owned by it (and the subagent's
+  task id), one per task, then Verify with an ask, For you with an ask, or
+  Done. Vector `mod-tool-requests.json` holds the text.
+- The installed skill (`contract/assets/skill/SKILL.md`) opens with the
+  same rule, in its own section.
+
+## 1.141
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+A workspace pinned to a project, and an empty project deleted. Same
+inventory.
+
+- tool `work_project` takes `pin_workspace` (`CONNECTION/WORKSPACE`): that
+  workspace's board is the project's whatever its folder, repository or
+  name, a pin winning over the coordinator's project and the folder's. A
+  workspace is pinned to one project: pinning it elsewhere unpins it.
+  `unpin_workspace` undoes it. The connection must know the workspace
+  then: its label is kept, and matches when Herdr gives it a new id.
+  Family: work.
+- storage `data:work` projects gain `workspaces`:
+  `[{connectionId, workspaceId, label}]`, absent when empty. Family: work.
+- tool `work_project` takes `delete: true`: an empty project with no
+  subprojects is removed; one with items or subprojects is refused
+  (`conflict`). Family: work.
+- `work_list {boards: true}` marks a pinned workspace's board `pinned`,
+  and a project line lists its `pinned` workspaces. Family: work.
+
 ## 1.140
 
 inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33

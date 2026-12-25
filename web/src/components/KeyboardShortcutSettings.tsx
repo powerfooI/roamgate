@@ -21,7 +21,11 @@ import {
   updateShortcut,
   useShortcutPreferences,
 } from "../shortcutPreferences";
+import { leaderLabel, useLeaderKey, writeLeader } from "../leaderKey";
 import "./KeyboardShortcutSettings.css";
+
+/** The leaders offered: Space, as Neovim setups have it, and the classics. */
+const LEADER_CHOICES = [" ", ",", "\\", ";"];
 
 // Shares this lazy chunk so the cheat sheet adds no separate web assets.
 export { ShortcutCheatSheet } from "./ShortcutCheatSheet";
@@ -224,6 +228,7 @@ export function KeyboardShortcutSettings() {
             </button>
           </div>
         ) : null}
+        <LeaderKeySetting />
         <p className="muted">
           Detected {SHORTCUT_PLATFORMS[platform]}.{" "}
           {custom
@@ -415,5 +420,35 @@ export function KeyboardShortcutSettings() {
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * The leader key: pressed before a letter, it runs the Files viewer's
+ * leader shortcuts (Leader e: find a file, Leader b: the open files).
+ */
+export function LeaderKeySetting() {
+  const leader = useLeaderKey();
+  const choices = LEADER_CHOICES.includes(leader)
+    ? LEADER_CHOICES
+    : [...LEADER_CHOICES, leader];
+  return (
+    <label className="keybinding-preset keybinding-leader">
+      <span>Leader key</span>
+      <ThemedSelect
+        aria-label="Leader key"
+        // The list's values are trimmed: Space goes by its name.
+        value={leaderLabel(leader)}
+        options={choices.map((value) => ({
+          value: leaderLabel(value),
+          label: leaderLabel(value),
+        }))}
+        onChange={(value) => writeLeader(value)}
+      />
+      <span className="muted">
+        Then a letter, in the Files viewer: {leaderLabel(leader)} e finds a
+        file, {leaderLabel(leader)} b switches among the open files.
+      </span>
+    </label>
   );
 }

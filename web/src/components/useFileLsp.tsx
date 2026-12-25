@@ -1,9 +1,11 @@
 /*
- * The file viewer's language server: its state in the header (started
- * when a code file opens, polled while it starts or indexes, never in the
- * way), the source view's keys and hover (lspCodeMirror), the `:def`,
- * `:refs`, `:symbol` and `:hover` commands, and the list of references,
- * definitions or symbols beside the file.
+ * A file's language server, for the Files viewer and the review's diff:
+ * its state in the header (started when a code file shows, polled while
+ * it starts or indexes, never in the way), the handlers of the view's keys
+ * and hover (lspCodeMirror in the viewer, useReviewLsp in the diff), the
+ * `:def`, `:refs`, `:symbol` and `:hover` commands, and the list of
+ * references, definitions or symbols beside the file. The view gives its
+ * cursor and hover as an LspEditor.
  */
 
 import { shortcutLabel } from "../shortcutPreferences";
@@ -11,6 +13,7 @@ import {
   type MutableRefObject,
   type ReactNode,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -19,8 +22,11 @@ import { BookOpen, X } from "lucide-react";
 import type { InspectorCommand } from "../inspectorCommands";
 import {
   type DefinitionKind,
+  type LspFile,
+  type LspHover,
   type LspPosition,
   hasLanguageServer,
+  isNotKnown,
   locationLabel,
   type LspLocation,
   type LspStatus,
@@ -35,7 +41,7 @@ import {
   statusSettling,
 } from "../lsp";
 import { store } from "../store";
-import type { LspEditorHandlers } from "./lspCodeMirror";
+import type { LspEditorHandlers } from "./lspHover";
 import "./useFileLsp.css";
 
 /** How often a starting or indexing server's state is read again. */
@@ -59,13 +65,49 @@ export type LspPanel =
       error?: string;
     };
 
+/**
+ * Another file than the hook's (the review's line under the mouse, in
+ * another file of its diff): its path, and its repository when not the
+ * checkout.
+ */
+export type LspOtherFile = Omit<LspFile, "workspaceId">;
+
+/**
+ * The calls on a file of the same workspace, whatever the hook's file's
+ * server state (the review asks on the line clicked, in any of its files).
+ */
+export type LspActions = {
+  /** Rejected as the server refuses (a place not known to it). */
+  hover: (at: LspPosition, file?: LspOtherFile) => Promise<LspHover | null>;
+  definition: (
+    at: LspPosition,
+    how: { split: boolean; kind?: DefinitionKind },
+    file?: LspOtherFile,
+  ) => void;
+  references: (at: LspPosition, file?: LspOtherFile) => void;
+};
+
 export type FileLsp = {
   /** The source view's handlers; null when the file has no server. */
   handlers: LspEditorHandlers | null;
+  /** The calls, on this file or another; null without a workspace. */
+  actions: LspActions | null;
   commands: InspectorCommand[];
   status: LspStatus | null;
   chip: ReactNode;
   panel: ReactNode;
+};
+
+/** What the view gives: its cursor, its hover at the cursor, its focus. */
+export type LspEditor = {
+  /**
+   * The cursor as LSP counts; a string says why there is none to ask at
+   * (a review's line the server does not have), null: no cursor.
+   */
+  cursor: () => LspPosition | string | null;
+  /** Shows the hover at the cursor; false when there is none. */
+  hoverAtCursor: (handlers: LspEditorHandlers) => Promise<boolean>;
+  focus: () => void;
 };
 
 const NOTICE_MS = 3000;
@@ -74,31 +116,52 @@ function notice(message: string) {
   store.notify({ kind: "info", message, autoDismissMs: NOTICE_MS });
 }
 
-/** The cursor of the source view, as LSP counts. */
-function cursorOf(view: EditorView | null) {
+/** The cursor of a CodeMirror view, as LSP counts. */
+function cursorOf(view: EditorView | null): LspPosition | null {
   if (!view) return null;
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
   return { line: line.number - 1, character: head - line.from };
 }
 
+/** The Files viewer's source view (CodeMirror) as the hook's editor. */
+export function codeMirrorLspEditor(
+  editorViewRef: MutableRefObject<EditorView | null>,
+): LspEditor {
+  return {
+    cursor: () => cursorOf(editorViewRef.current),
+    hoverAtCursor: (handlers) => {
+      const view = editorViewRef.current;
+      if (!view) return Promise.resolve(false);
+      return import("./lspCodeMirror").then(({ hoverAtCursor }) =>
+        hoverAtCursor(view, handlers),
+      );
+    },
+    focus: () => editorViewRef.current?.focus(),
+  };
+}
+
 export function useFileLsp({
   client,
   workspaceId,
+  root,
   path,
   enabled,
-  editorViewRef,
+  editor,
   openAt,
   canOpenBeside = false,
   versionNote,
+  head = false,
 }: {
   client: Caller;
   workspaceId: string | undefined;
-  /** The file as file.read reads it. */
+  /** The repository the file is of, when not the workspace's checkout. */
+  root?: string;
+  /** The file as file.read reads it (relative to `root` when given). */
   path: string;
   /** A source view of a file of the workspace is shown. */
   enabled: boolean;
-  editorViewRef: MutableRefObject<EditorView | null>;
+  editor: LspEditor;
   /**
    * Opens a location in the viewer, after the place shown, kept at
    * `from` (the cursor), so Back returns there.
@@ -115,8 +178,19 @@ export function useFileLsp({
    * server answers is the working tree's, said so.
    */
   versionNote?: string;
+  /** Ask the checkout's HEAD with the state (the review compares it). */
+  head?: boolean;
 }): FileLsp {
   const active = enabled && !!workspaceId && hasLanguageServer(path);
+  /** The hook's file, or another of the workspace. */
+  const file = (other?: LspOtherFile): LspFile => {
+    const at = other ?? { path, root };
+    return {
+      workspaceId: workspaceId ?? "",
+      path: at.path,
+      ...(at.root ? { root: at.root } : {}),
+    };
+  };
   const [status, setStatus] = useState<LspStatus | null>(null);
   const [panel, setPanel] = useState<LspPanel | null>(null);
   const symbolInput = useRef<HTMLInputElement | null>(null);
@@ -129,10 +203,18 @@ export function useFileLsp({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const read = (start: boolean) => {
-      lspStatus(client, workspaceId, path, start)
+      lspStatus(
+        client,
+        { workspaceId, path, ...(root ? { root } : {}) },
+        start,
+        start && head,
+      )
         .then((next) => {
           if (cancelled) return;
-          setStatus(next);
+          // The HEAD read with the first answer stays.
+          setStatus((was) =>
+            next.head || !was?.head ? next : { ...next, head: was.head },
+          );
           if (statusSettling(next))
             timer = setTimeout(() => read(false), LSP_STATUS_POLL_MS);
         })
@@ -146,7 +228,7 @@ export function useFileLsp({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [active, client, workspaceId, path]);
+  }, [active, client, workspaceId, root, path, head]);
 
   // Another file: its own lists.
   useEffect(() => {
@@ -161,15 +243,18 @@ export function useFileLsp({
 
   const failed = (what: string) => (error: unknown) =>
     notice(
-      `${what}: ${error instanceof Error ? error.message : String(error)}`,
+      isNotKnown(error)
+        ? "This place is not known to the language server: its file differs from what is shown here"
+        : `${what}: ${error instanceof Error ? error.message : String(error)}`,
     );
 
   const definition = (
-    at: { line: number; character: number },
+    at: LspPosition,
     how: { split: boolean; kind?: DefinitionKind },
+    other?: LspOtherFile,
   ) => {
     if (!workspaceId) return;
-    void lspDefinition(client, workspaceId, path, at, how.kind)
+    void lspDefinition(client, file(other), at, how.kind)
       .then((found) => {
         if (found.length === 0) notice("No definition found here");
         else if (found.length === 1) openAt(found[0]!, at, how.split);
@@ -182,9 +267,9 @@ export function useFileLsp({
       })
       .catch(failed("Definition"));
   };
-  const references = (at: { line: number; character: number }) => {
+  const references = (at: LspPosition, other?: LspOtherFile) => {
     if (!workspaceId) return;
-    void lspReferences(client, workspaceId, path, at)
+    void lspReferences(client, file(other), at)
       .then((found) => {
         if (found.length === 0) notice("No references found here");
         else
@@ -199,7 +284,7 @@ export function useFileLsp({
   const searchSymbols = (query: string) => {
     if (!workspaceId) return;
     setPanel({ kind: "symbols", query, items: [], loading: true });
-    void lspSymbols(client, workspaceId, path, query)
+    void lspSymbols(client, file(), query)
       .then((items) =>
         setPanel((open) =>
           open?.kind === "symbols" && open.query === query
@@ -222,11 +307,19 @@ export function useFileLsp({
       );
   };
 
+  const hover = (at: LspPosition, other?: LspOtherFile) =>
+    lspHover(client, file(other), at);
   const handlersRef = useRef<LspEditorHandlers | null>(null);
   handlersRef.current = usable
     ? {
-        hover: (at) =>
-          lspHover(client, workspaceId!, path, at).catch(() => null),
+        hover: (at) => hover(at).catch(() => null),
+        definition,
+        references,
+      }
+    : null;
+  const actions: LspActions | null = workspaceId
+    ? {
+        hover,
         definition,
         references,
       }
@@ -241,12 +334,11 @@ export function useFileLsp({
     [],
   );
 
-  const atCursor =
-    (run: (at: { line: number; character: number }) => void) => () => {
-      const at = cursorOf(editorViewRef.current);
-      if (at) run(at);
-      else notice("Put the cursor on a name in the source first");
-    };
+  const atCursor = (run: (at: LspPosition) => void) => () => {
+    const at = editor.cursor();
+    if (at && typeof at !== "string") run(at);
+    else notice(at || "Put the cursor on a name in the source first");
+  };
 
   const commands: InspectorCommand[] = usable
     ? [
@@ -285,39 +377,46 @@ export function useFileLsp({
           name: "hover",
           description: `the type and docs of the name under the cursor (K, ${shortcutLabel("files.hover")})`,
           run: () => {
-            const view = editorViewRef.current;
             const handlers = handlersRef.current;
-            if (!view || !handlers) return;
-            void import("./lspCodeMirror").then(({ hoverAtCursor }) =>
-              hoverAtCursor(view, handlers).then((shown) => {
-                if (!shown) notice("Nothing to show here");
-              }),
-            );
+            if (!handlers) return;
+            void editor.hoverAtCursor(handlers).then((shown) => {
+              if (!shown) notice("Nothing to show here");
+            });
           },
         },
       ]
     : [];
 
-  const chip =
-    active && status && status.state !== "unavailable" ? (
-      <span
-        className={`file-preview-lsp-status is-${status.state}`}
-        role="status"
-        title={[statusDetails(status), versionNote].filter(Boolean).join("\n")}
-        data-overflow-priority="6"
-      >
-        <BookOpen size={12} aria-hidden="true" />
-        <span>{statusLabel(status)}</span>
-        {versionNote ? (
-          <span className="file-preview-lsp-version">
-            definitions from the working tree
-          </span>
-        ) : null}
-      </span>
-    ) : null;
+  // The same node while the state is: a diff's file header is drawn
+  // again only as it changes.
+  const chip = useMemo(
+    () =>
+      active && status && status.state !== "unavailable" ? (
+        <span
+          className={`file-preview-lsp-status is-${status.state}`}
+          role="status"
+          title={[statusDetails(status), versionNote]
+            .filter(Boolean)
+            .join("\n")}
+          data-overflow-priority="6"
+        >
+          <BookOpen size={12} aria-hidden="true" />
+          <span>{statusLabel(status)}</span>
+          {versionNote ? (
+            <span className="file-preview-lsp-version">
+              definitions from the working tree
+            </span>
+          ) : null}
+        </span>
+      ) : null,
+    [active, status, versionNote],
+  );
 
-  const open = (location: LspLocation) =>
-    openAt(location, cursorOf(editorViewRef.current));
+  const cursorNow = () => {
+    const at = editor.cursor();
+    return at && typeof at !== "string" ? at : null;
+  };
+  const open = (location: LspLocation) => openAt(location, cursorNow());
   const panelNode = panel ? (
     <aside
       className="file-preview-lsp-panel"
@@ -326,7 +425,7 @@ export function useFileLsp({
         if (event.key === "Escape") {
           event.stopPropagation();
           setPanel(null);
-          editorViewRef.current?.focus();
+          editor.focus();
         }
       }}
     >
@@ -397,8 +496,9 @@ export function useFileLsp({
               onClick={(event) =>
                 openAt(
                   item,
-                  cursorOf(editorViewRef.current),
-                  event.altKey || event.ctrlKey || event.metaKey,
+                  cursorNow(),
+                  canOpenBeside &&
+                    (event.altKey || event.ctrlKey || event.metaKey),
                 )
               }
               title={item.inside ? undefined : "outside the checkout"}
@@ -432,6 +532,7 @@ export function useFileLsp({
 
   return {
     handlers: handlersRef.current,
+    actions,
     commands,
     status,
     chip,

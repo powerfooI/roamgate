@@ -44,6 +44,10 @@ steps:
     normalize: [run-paths]
     golden: search-files
   - call: file.search
+    params: { workspace_id: w1, mode: paths, query: "" }
+    normalize: [run-paths]
+    golden: search-paths
+  - call: file.search
     params: { workspace_id: w1, mode: content, query: needle }
     normalize: [run-paths]
     golden: search-content

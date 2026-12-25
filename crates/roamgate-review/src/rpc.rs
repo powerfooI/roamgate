@@ -41,6 +41,19 @@ pub trait ReviewRpcConnection: Send + Sync {
     fn read_default_base(&self, root: &str) -> RpcFut<String> {
         missing()
     }
+    fn can_read_stack_base(&self) -> bool {
+        false
+    }
+    /// The branch `head` sits on in its stack (roamgate_git::stack):
+    /// `base` when it is a branch there; None when `head` is no branch.
+    fn read_stack_base(
+        &self,
+        root: &str,
+        head: &str,
+        base: Option<&str>,
+    ) -> RpcFut<Option<String>> {
+        missing()
+    }
     fn can_read_root(&self) -> bool {
         false
     }
@@ -598,7 +611,7 @@ async fn open(
     }
     // With its title and the workspace's agent, so comments can go to it
     // from the start.
-    let opened = |root: String, target: Value, automatic: Option<bool>| {
+    let opened = |root: String, target: Value, automatic: Option<bool>, stack: Option<Value>| {
         let mut asked = json!({
             "connectionId": connection.id(),
             "workspaceId": workspace,
@@ -607,6 +620,9 @@ async fn open(
         });
         if let Some(automatic) = automatic {
             asked["automatic"] = json!(automatic);
+        }
+        if let Some(stack) = stack {
+            asked["stack"] = stack;
         }
         for (key, from) in [
             ("title", "title"),
@@ -625,11 +641,21 @@ async fn open(
     // A chat has no repository: its agent's directory names it.
     if kind == Some("chat") {
         let root = if path.is_empty() { "/" } else { path };
-        return opened(root.into(), asked.cloned().unwrap_or(Value::Null), None);
+        return opened(
+            root.into(),
+            asked.cloned().unwrap_or(Value::Null),
+            None,
+            None,
+        );
     }
     // A site has no checkout.
     if kind == Some("rendered") && asked.is_some_and(|t| t.get("url").is_some()) {
-        return opened("/".into(), asked.cloned().unwrap_or(Value::Null), None);
+        return opened(
+            "/".into(),
+            asked.cloned().unwrap_or(Value::Null),
+            None,
+            None,
+        );
     }
     // A file to discuss, rendered: its checkout and path in it.
     if kind == Some("rendered")
@@ -637,7 +663,7 @@ async fn open(
         && connection.can_read_root()
     {
         let (root, target) = rendered_place(connection, file).await?;
-        return opened(root, target.to_value(), None);
+        return opened(root, target.to_value(), None, None);
     }
     let root = root_of(connection, path, &workspace).await?;
     // Without a target the branch is reviewed against the default branch;
@@ -648,8 +674,9 @@ async fn open(
     } else {
         None
     };
-    // A branch (`head`, a work item's branch link): against the default
-    // branch.
+    // A branch (`head`, a work item's branch link): against the branch it
+    // sits on in its stack (`base`: the link's, kept while it is a branch
+    // there), else the default branch; the review follows its stack.
     if raw.get("target").is_none()
         && let Some(head) = raw.get("head").and_then(Value::as_str)
     {
@@ -657,17 +684,45 @@ async fn open(
         if head.is_empty() || head.starts_with('-') {
             return Err(ReviewError::new("head must be a branch name"));
         }
-        let Some(Some(base)) =
-            default_base.filter(|base| base.as_ref().is_some_and(|b| !b.is_empty()))
-        else {
-            return Err(ReviewError::new(
-                "the repository has no default branch to compare the branch to",
-            ));
+        let asked_base = raw
+            .get("base")
+            .and_then(Value::as_str)
+            .map(crate::js::trim)
+            .filter(|base| !base.is_empty());
+        if asked_base.is_some_and(|base| base.starts_with('-')) {
+            return Err(ReviewError::new("base must be a branch name"));
+        }
+        let stacked = if connection.can_read_stack_base() {
+            connection
+                .read_stack_base(&root, head, asked_base)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
         };
+        let base = match stacked {
+            Some(base) => base,
+            None => {
+                let Some(Some(base)) =
+                    default_base.filter(|base| base.as_ref().is_some_and(|b| !b.is_empty()))
+                else {
+                    return Err(ReviewError::new(
+                        "the repository has no default branch to compare the branch to",
+                    ));
+                };
+                base
+            }
+        };
+        let mut stack = json!({});
+        if let Some(asked) = asked_base {
+            stack["asked"] = json!(asked);
+        }
         return opened(
             root,
             json!({"kind": "range", "base": base, "head": head}),
             None,
+            Some(stack),
         );
     }
     let asked_target = raw.get("target").filter(|target| !target.is_null());
@@ -683,7 +738,7 @@ async fn open(
     };
     let automatic = !raw.get("target").is_some_and(truthy)
         && matches!(&default_base, Some(Some(base)) if !base.is_empty());
-    opened(root, target, Some(automatic))
+    opened(root, target, Some(automatic), None)
 }
 
 /// JavaScript's truthiness of a JSON value.

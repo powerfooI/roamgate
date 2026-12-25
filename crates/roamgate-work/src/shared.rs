@@ -11,7 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::model::{
     REVIEW_USER, ReviewThread, WORK_ASK_STATES, WORK_LANDING_DONE_STATES, WorkDoneRule, WorkItem,
-    WorkLink, WorkOwner, WorkProject, WorkRoot, is_work_state, limits,
+    WorkLink, WorkOwner, WorkPin, WorkProject, WorkRoot, is_work_state, limits,
 };
 use crate::text::{js_regex, js_trim, js_trim_end, slice_utf16, utf16_len};
 
@@ -225,6 +225,8 @@ pub fn is_work_workspace_tag(tag: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkPlace {
     pub connection_id: String,
+    /// Its Herdr id, for the project it is pinned to (empty: unknown).
+    pub workspace_id: String,
     pub label: String,
     pub paths: Vec<String>,
     pub pane_ids: Vec<String>,
@@ -332,7 +334,7 @@ pub fn work_place_scope<'a>(
     projects: &'a [WorkProject],
 ) -> Option<(&'a WorkProject, Option<String>, bool)> {
     let tag = work_workspace_tag(&place.label);
-    let coordinating = projects.iter().find(|project| {
+    let coordinates = |project: &WorkProject| {
         project
             .coordinator
             .as_ref()
@@ -341,12 +343,40 @@ pub fn work_place_scope<'a>(
                 address.connection_id == place.connection_id
                     && place.pane_ids.contains(&address.pane_id)
             })
-    });
-    if let Some(project) = coordinating {
+    };
+    if let Some(project) = work_pinned_project(place, projects) {
+        return Some((project, tag, coordinates(project)));
+    }
+    if let Some(project) = projects.iter().find(|project| coordinates(project)) {
         return Some((project, tag, true));
     }
     work_folder_project(projects, &place.connection_id, &place.paths)
         .map(|project| (project, tag, false))
+}
+
+/// `workPinnedProject`: the project a workspace is pinned to, by its id
+/// on its connection, else by its label there (Herdr may have given it a
+/// new id). A pin wins over every other way of placing it.
+pub fn work_pinned_project<'a>(
+    place: &WorkPlace,
+    projects: &'a [WorkProject],
+) -> Option<&'a WorkProject> {
+    let pinned = |matches: &dyn Fn(&WorkPin) -> bool| {
+        projects.iter().find(|project| {
+            project
+                .workspaces
+                .iter()
+                .any(|pin| pin.connection_id == place.connection_id && matches(pin))
+        })
+    };
+    (!place.workspace_id.is_empty())
+        .then(|| pinned(&|pin| pin.workspace_id == place.workspace_id))
+        .flatten()
+        .or_else(|| {
+            (!place.label.is_empty())
+                .then(|| pinned(&|pin| !pin.label.is_empty() && pin.label == place.label))
+                .flatten()
+        })
 }
 
 fn trimmed_path(path: &str) -> &str {
@@ -1212,6 +1242,9 @@ mod vector_tests {
                 })
             }),
             parent: opt_str(value, "parent"),
+            workspaces: crate::store::normal_project(value)
+                .map(|project| project.workspaces)
+                .unwrap_or_default(),
         })
     }
 
@@ -1227,6 +1260,7 @@ mod vector_tests {
     fn place(value: &Value) -> WorkPlace {
         WorkPlace {
             connection_id: opt_str(value, "connectionId").unwrap_or_default(),
+            workspace_id: opt_str(value, "workspaceId").unwrap_or_default(),
             label: opt_str(value, "label").unwrap_or_default(),
             paths: strings(&value["paths"]),
             pane_ids: strings(&value["paneIds"]),
@@ -1338,6 +1372,14 @@ mod vector_tests {
                     Some((found, tag, coordinator)) => {
                         json!({"project": index_of(&list, &found.id), "tag": tag, "coordinator": coordinator})
                     }
+                    None => Value::Null,
+                }
+            }
+            "work.workPinnedProject" => {
+                let list = arg(1);
+                let all = projects(&list);
+                match work_pinned_project(&place(&arg(0)), &all) {
+                    Some(found) => index_of(&list, &found.id),
                     None => Value::Null,
                 }
             }

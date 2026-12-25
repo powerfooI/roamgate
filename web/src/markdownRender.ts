@@ -311,6 +311,7 @@ export function sanitizeMarkdownHtml(
       if (name === "href" && tag === "a" && options.fileLinks) {
         fileLink = resolveFileLink(attr.value, options.fileLinks);
         if (fileLink) {
+          fileLink = withLabelLines(fileLink, element.textContent ?? "");
           const text = element.textContent?.trim();
           if (text === attr.value.trim() || text === decodedUrl(attr.value))
             element.textContent = fileLinkLabel(fileLink, options.fileLinks);
@@ -444,6 +445,102 @@ export function fileLinkOf(element: Element): FileLink | null {
   };
 }
 
+/** `path:line` or `path:line-end` as a link's label says it. */
+const LABEL_LINES = /^(.+?):(\d+)(?:-(\d+))?$/;
+
+/**
+ * A link whose target names no line (`[core/a.rs:34-47](wt/core/a.rs)`)
+ * takes its label's lines, when the label names the same file.
+ */
+function withLabelLines(link: FileLink, label: string): FileLink {
+  if (link.line !== undefined) return link;
+  const match = LABEL_LINES.exec(label.trim());
+  if (!match) return link;
+  const named = match[1]!.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!(link.path === named || link.path.endsWith(`/${named}`))) return link;
+  const line = Number(match[2]);
+  const endLine = match[3] ? Number(match[3]) : undefined;
+  if (!line) return link;
+  return {
+    ...link,
+    line,
+    ...(endLine && endLine > line ? { endLine } : {}),
+  };
+}
+
+/**
+ * A bare `name.rs:12` after a link to a file of that name in the same
+ * text (`[core/gst/src/element.rs:34](...)`, then `element.rs:50`): that
+ * file, at that line; null otherwise.
+ */
+function sameFileBefore(
+  body: HTMLElement,
+  node: Text,
+  reference: string,
+): FileLink | null {
+  const match = LABEL_LINES.exec(reference.trim());
+  if (!match || /[\\/]/.test(match[1]!)) return null;
+  const name = match[1]!;
+  let found: FileLink | null = null;
+  for (const anchor of body.querySelectorAll("a[data-file-path]")) {
+    if (
+      !(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
+    )
+      break;
+    const link = fileLinkOf(anchor);
+    if (link && (link.path === name || link.path.endsWith(`/${name}`)))
+      found = link;
+  }
+  if (!found) return null;
+  const line = Number(match[2]);
+  const endLine = match[3] ? Number(match[3]) : undefined;
+  if (!line) return null;
+  return {
+    root: found.root,
+    path: found.path,
+    line,
+    ...(endLine && endLine > line ? { endLine } : {}),
+  };
+}
+
+/** A bare line (`:340`, `:340-360`) in backticks. */
+const BARE_LINE = /^:(\d+)(?:-(\d+))?$/;
+/** What may stand between a link and its further lines: `, `, ` and `. */
+const LINE_GLUE = /^[\s,;/]*(?:and|et|or|ou)?[\s,;/]*$/i;
+
+/**
+ * The file a bare line in backticks names: the file of the link just before
+ * it (`[path:314](...)`, `:340`), at that line; null for any other text.
+ */
+function followingLine(node: Text): FileLink | null {
+  const code = node.parentElement;
+  if (code?.tagName !== "CODE" || code.parentElement?.closest("a")) return null;
+  const match = BARE_LINE.exec(node.data.trim());
+  if (!match) return null;
+  let previous: Node | null = code.previousSibling;
+  while (
+    previous &&
+    previous.nodeType === Node.TEXT_NODE &&
+    LINE_GLUE.test(previous.textContent ?? "")
+  )
+    previous = previous.previousSibling;
+  if (!(previous instanceof Element)) return null;
+  const anchor = previous.matches("a[data-file-path]")
+    ? previous
+    : previous.querySelector("a[data-file-path]:last-of-type");
+  const link = anchor ? fileLinkOf(anchor) : null;
+  if (!link) return null;
+  const line = Number(match[1]);
+  const endLine = match[2] ? Number(match[2]) : undefined;
+  if (!line) return null;
+  return {
+    root: link.root,
+    path: link.path,
+    line,
+    ...(endLine && endLine > line ? { endLine } : {}),
+  };
+}
+
 /**
  * Plain `path:line` references in the text (in backticks too) as file
  * links, the path review-relative; those in a link or a code block stay.
@@ -467,16 +564,29 @@ function linkFileReferences(body: HTMLElement, scope: FileLinkScope) {
       bareFileReference(text)
     )
       references.push({ start: 0, end: text.length, text });
-    if (!references.length) continue;
+    if (!references.length) {
+      // `:340` right after a link to a file: that file at that line.
+      const further = followingLine(node);
+      if (further) {
+        const code = node.parentElement!;
+        const anchor = doc.createElement("a");
+        code.replaceWith(anchor);
+        anchor.appendChild(code);
+        markFileLink(anchor, further);
+      }
+      continue;
+    }
     const parts: Node[] = [];
     let at = 0;
     for (const reference of references) {
-      const link = resolveFileLink(reference.text, scope);
+      const same = sameFileBefore(body, node, reference.text);
+      const link = same ?? resolveFileLink(reference.text, scope);
       if (!link) continue;
       if (reference.start > at)
         parts.push(doc.createTextNode(text.slice(at, reference.start)));
       const anchor = doc.createElement("a");
-      anchor.textContent = fileLinkLabel(link, scope);
+      // A name the text already linked in full keeps its short form.
+      anchor.textContent = same ? reference.text : fileLinkLabel(link, scope);
       markFileLink(anchor, link);
       parts.push(anchor);
       at = reference.end;

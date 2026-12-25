@@ -20,8 +20,8 @@ use roamgate_base::paths::DataContext;
 
 use crate::db::{BoardRows, WorkDb};
 use crate::model::{
-    By, WORK_LINK_KINDS, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkProject,
-    WorkRoot, is_work_state, limits,
+    By, WORK_LINK_KINDS, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkPin,
+    WorkProject, WorkRoot, is_work_state, limits,
 };
 use crate::shared::{
     is_absolute_work_path, is_work_id, is_work_rank, normalize_work_answers, normalize_work_tags,
@@ -213,10 +213,20 @@ pub fn parse_work_link(value: &Value) -> WorkResult<WorkLink> {
                 root,
             }
         }
-        "branch" => WorkLink::Branch {
-            name: text(get("name"), "link.name", 300)?,
-            root: optional_text(get("root"), "link.root", 4096)?,
-        },
+        "branch" => {
+            let base = optional_text(get("base"), "link.base", 300)?;
+            if base
+                .as_deref()
+                .is_some_and(|base| base.starts_with('-') || base.contains(char::is_whitespace))
+            {
+                return Err(WorkError::invalid("link.base must be a branch name"));
+            }
+            WorkLink::Branch {
+                name: text(get("name"), "link.name", 300)?,
+                root: optional_text(get("root"), "link.root", 4096)?,
+                base,
+            }
+        }
         "decision" => WorkLink::Decision {
             path: text(get("path"), "link.path", 4096)?,
             id: text(get("id"), "link.id", 40)?,
@@ -343,7 +353,7 @@ pub fn work_link_key(link: &WorkLink) -> String {
         WorkLink::Effort { id, part } => format!("effort:{id}:{}", or(part)),
         WorkLink::Pr { url } => format!("pr:{url}"),
         WorkLink::Commit { sha, .. } => format!("commit:{sha}"),
-        WorkLink::Branch { name, root } => format!("branch:{}:{name}", or(root)),
+        WorkLink::Branch { name, root, .. } => format!("branch:{}:{name}", or(root)),
         WorkLink::Decision { path, id } => format!("decision:{path}:{id}"),
         WorkLink::File {
             path, root, line, ..
@@ -368,8 +378,14 @@ pub fn merge_work_links(current: &[WorkLink], added: &[WorkLink]) -> Vec<WorkLin
     let mut out = current.to_vec();
     let mut keys: std::collections::HashSet<String> = out.iter().map(work_link_key).collect();
     for link in added {
-        if keys.insert(work_link_key(link)) {
+        let key = work_link_key(link);
+        if keys.insert(key.clone()) {
             out.push(link.clone());
+        } else if let WorkLink::Branch { base: Some(_), .. } = link
+            && let Some(kept) = out.iter_mut().find(|each| work_link_key(each) == key)
+        {
+            // A branch's base given again: the stack it sits on changed.
+            *kept = link.clone();
         }
     }
     out.truncate(limits::LINKS_PER_ITEM);
@@ -611,6 +627,26 @@ pub fn normal_project(raw: &Value) -> Option<WorkProject> {
             .map(|_| normalize_work_tags(&strings_of(raw.get("tags")))),
         coordinator,
         parent,
+        workspaces: raw
+            .get("workspaces")
+            .and_then(Value::as_array)
+            .map(|pins| {
+                pins.iter()
+                    .filter_map(|pin| {
+                        let connection_id = pin.get("connectionId")?.as_str()?;
+                        let workspace_id = pin.get("workspaceId")?.as_str()?;
+                        (!connection_id.is_empty() && !workspace_id.is_empty()).then(|| WorkPin {
+                            connection_id: slice_utf16(connection_id, 200).to_owned(),
+                            workspace_id: slice_utf16(workspace_id, 64).to_owned(),
+                            label: one_line(
+                                pin.get("label").and_then(Value::as_str).unwrap_or(""),
+                                200,
+                            ),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -994,6 +1030,15 @@ impl WorkStore {
         Ok(())
     }
 
+    /// Removes a project (its items and subprojects are the caller's to
+    /// move first).
+    pub fn remove_project(&mut self, id: &str) -> WorkResult<()> {
+        self.write_row(|db| db.delete_project(id))?;
+        self.projects.retain(|each| each.id != id);
+        self.sink.changed("work", None);
+        Ok(())
+    }
+
     /// Writes an item; `change` is what changed (a line of the history),
     /// `actor` who changed it (else the item's `by`).
     pub fn save_item(
@@ -1255,6 +1300,7 @@ mod tests {
                     session: "desktop/w35:p1".into(),
                 }),
                 parent: None,
+                workspaces: Vec::new(),
             })
             .unwrap();
         let mut made = item("0123456789abcdef", "roamgate", &["reviews"], "open");

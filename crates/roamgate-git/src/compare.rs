@@ -204,32 +204,11 @@ pub fn parse_compare_refs_output(stdout: &str) -> ParsedCompareRefs {
         });
     }
     let (history_part, above_part) = split2(near_part, "\n--compare-above--\n");
-    let mut distance: BTreeMap<&str, usize> = BTreeMap::new();
-    for (index, sha) in history_part
-        .split('\n')
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .enumerate()
-    {
-        // A Map built from pairs keeps the last index of a repeat.
-        distance.insert(sha, index);
-    }
-    let mut below: Vec<&Ref> = branch_refs
-        .iter()
-        .filter(|r| {
-            r.name.starts_with("refs/heads/")
-                && r.symbolic.is_none()
-                && Some(&r.name) != current.as_ref()
-                && r.sha
-                    .as_deref()
-                    .is_some_and(|sha| distance.contains_key(sha))
-        })
-        .collect();
-    below.sort_by_key(|r| distance[r.sha.as_deref().unwrap()]);
-    let below = below
+    let distance = history_distances(history_part);
+    let below = branches_below(&branch_refs, &distance, current.as_deref())
         .into_iter()
         .take(COMPARE_NEAR_LISTED)
-        .map(|r| r.name.clone());
+        .map(|(r, _)| r.name.clone());
     let above = above_part
         .split('\n')
         .map(str::trim)
@@ -251,6 +230,48 @@ pub fn parse_compare_refs_output(stdout: &str) -> ParsedCompareRefs {
         near,
         refs,
     }
+}
+
+/// A first-parent history (`git log --first-parent --format=%H`, newest
+/// first): each commit's distance from its tip.
+pub fn history_distances(history: &str) -> BTreeMap<&str, usize> {
+    let mut distance: BTreeMap<&str, usize> = BTreeMap::new();
+    for (index, sha) in history
+        .split('\n')
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .enumerate()
+    {
+        // A Map built from pairs keeps the last index of a repeat.
+        distance.insert(sha, index);
+    }
+    distance
+}
+
+/// The local branches below a tip, nearest first: those whose commit is
+/// in its first-parent history (`distance`, [`history_distances`]), with
+/// their distance; `current` (a full ref name) left out. The scope
+/// picker's stack neighbours, and a branch's stack base
+/// ([`crate::stack`]).
+pub fn branches_below<'a>(
+    refs: &'a [Ref],
+    distance: &BTreeMap<&str, usize>,
+    current: Option<&str>,
+) -> Vec<(&'a Ref, usize)> {
+    let mut below: Vec<(&Ref, usize)> = refs
+        .iter()
+        .filter(|r| {
+            r.name.starts_with("refs/heads/")
+                && r.symbolic.is_none()
+                && Some(r.name.as_str()) != current
+        })
+        .filter_map(|r| {
+            let at = distance.get(r.sha.as_deref()?)?;
+            Some((r, *at))
+        })
+        .collect();
+    below.sort_by_key(|(_, at)| *at);
+    below
 }
 
 /// The refs Changes' scope picker searches, read with what the repository

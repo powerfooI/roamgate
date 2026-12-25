@@ -64,6 +64,7 @@ function placeOf(workspace: WorkWorkspace) {
     : [workspace.cwds?.[0]];
   return {
     connectionId: workspace.connectionId,
+    workspaceId: workspace.workspaceId,
     label: workspace.label,
     paths: [...new Set(folder)].filter((path): path is string => !!path),
     paneIds: workspace.paneIds ?? [],

@@ -83,6 +83,21 @@ pub fn project_line(project: &WorkProject) -> Value {
     if let Some(parent) = &project.parent {
         out.insert("parent".into(), json!(parent));
     }
+    if !project.workspaces.is_empty() {
+        out.insert(
+            "pinned".into(),
+            json!(
+                project
+                    .workspaces
+                    .iter()
+                    .map(|pin| format!(
+                        "{}/{} ({})",
+                        pin.connection_id, pin.workspace_id, pin.label
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
     Value::Object(out)
 }
 
@@ -107,6 +122,12 @@ pub fn boards_line(boards: &Boards) -> Value {
                     out.insert("project_name".into(), json!(board.project.name));
                     if board.new {
                         out.insert("new".into(), json!(true));
+                    }
+                    if board.project.workspaces.iter().any(|pin| {
+                        pin.connection_id == each.connection_id
+                            && (pin.workspace_id == each.workspace_id || pin.label == each.label)
+                    }) {
+                        out.insert("pinned".into(), json!(true));
                     }
                     if let Some(parent) = &board.project.parent {
                         out.insert("parent".into(), json!(parent));

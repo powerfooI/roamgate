@@ -158,16 +158,11 @@ export function useFileSplit(
           `.file-split-pane[data-split-side="${side}"]`,
         );
         if (!pane) return;
-        // The file's own keys where it has them, else the side itself.
-        for (const into of [
-          ...pane.querySelectorAll<HTMLElement>(
-            ".cm-content, .file-preview-markdown, .file-preview-with-threads [tabindex], .file-preview",
-          ),
-          pane,
-        ]) {
-          into.focus({ preventScroll: true });
-          if (document.activeElement === into) return;
-        }
+        if (focusSplitEditor(pane)) return;
+        // Its file is still loading: the keys wait in the side, and go to
+        // its editor once drawn, unless they went elsewhere meanwhile.
+        const waiting = focusFirst(splitFallbacks(pane));
+        watchSplitEditor(pane, waiting);
       });
     const focusSide = (side?: FileSplitSide) => {
       const target = side ?? otherFileSplitSide(live.current.state.focus);
@@ -258,6 +253,63 @@ export function useFileSplit(
       },
     };
   }, [state, update]);
+}
+
+/** A side's own editor: the source's, the rendered Markdown's. */
+const SPLIT_EDITOR = ".cm-content, .file-preview-markdown";
+
+/** Focuses the first of `targets` that takes it; returns it. */
+function focusFirst(targets: readonly HTMLElement[]): HTMLElement | null {
+  for (const into of targets) {
+    into.focus({ preventScroll: true });
+    if (document.activeElement === into) return into;
+  }
+  return null;
+}
+
+/** The keys into a side's editor, when it has one drawn. */
+function focusSplitEditor(pane: HTMLElement): boolean {
+  return !!focusFirst([...pane.querySelectorAll<HTMLElement>(SPLIT_EDITOR)]);
+}
+
+/** Where the keys wait while a side's file loads. */
+function splitFallbacks(pane: HTMLElement): HTMLElement[] {
+  return [
+    ...pane.querySelectorAll<HTMLElement>(
+      ".file-preview-with-threads [tabindex], .file-preview",
+    ),
+    pane,
+  ];
+}
+
+/** How long a side's editor is waited for before the keys stay put. */
+export const SPLIT_EDITOR_WAIT_MS = 5000;
+
+/*
+ * Once a side's editor is drawn, the keys go to it, as long as they are
+ * still where they waited (`waiting`, or nowhere): a click or a key
+ * elsewhere meanwhile keeps its focus.
+ */
+function watchSplitEditor(pane: HTMLElement, waiting: HTMLElement | null) {
+  const stillWaiting = () => {
+    const active = document.activeElement;
+    return (
+      active === waiting ||
+      active === null ||
+      active === document.body ||
+      (waiting === null && pane.contains(active))
+    );
+  };
+  const observer = new MutationObserver(() => {
+    if (!pane.isConnected || !stillWaiting()) return stop();
+    if (focusSplitEditor(pane)) stop();
+  });
+  const timer = setTimeout(() => stop(), SPLIT_EDITOR_WAIT_MS);
+  function stop() {
+    observer.disconnect();
+    clearTimeout(timer);
+  }
+  observer.observe(pane, { childList: true, subtree: true });
 }
 
 type SharedPreviewProps = Pick<

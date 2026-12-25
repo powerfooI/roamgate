@@ -67,6 +67,16 @@ const descriptions: [ShortcutId, string, string][] = [
   ["files.back", "Back to the place you jumped from", FILES_VIEWER_GROUP],
   ["files.forward", "Forward to the place you jumped to", FILES_VIEWER_GROUP],
   ["files.find", "Find a file: the file tree's search", FILES_VIEWER_GROUP],
+  [
+    "files.finder",
+    "Find a file by fuzzy name (also Leader e)",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.buffers",
+    "Switch among the open files (also Leader b)",
+    FILES_VIEWER_GROUP,
+  ],
   ["files.tree", "Focus the file tree", FILES_VIEWER_GROUP],
   ["files.previousTab", "Previous file tab", FILES_VIEWER_GROUP],
   ["files.nextTab", "Next file tab", FILES_VIEWER_GROUP],

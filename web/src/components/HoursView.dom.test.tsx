@@ -177,7 +177,7 @@ if (
   }));
 
   const { HoursView } = await import("./HoursView");
-  const { act } = await import("react");
+  const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const settle = async () => {
     for (let i = 0; i < 6; i++)
@@ -186,14 +186,15 @@ if (
       });
   };
   /** Mounts the day; `open` opens every project line and the timeline. */
-  const mount = async ({ open = true } = {}) => {
+  const mount = async ({ open = true, strict = false } = {}) => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => {
-      root.render(
-        <HoursView date="2026-11-03" onDate={() => {}} workspaces={[]} />,
+      const view = (
+        <HoursView date="2026-11-03" onDate={() => {}} workspaces={[]} />
       );
+      root.render(strict ? <StrictMode>{view}</StrictMode> : view);
     });
     await settle();
     if (open)
@@ -380,7 +381,11 @@ if (
     );
     expect(container.querySelectorAll(".hours-gap")).toHaveLength(1);
     expect(text(container.querySelector(".hours-days"))).toContain("Submitted");
-    expect(button(container, "Preview submit")!.disabled).toBe(true);
+    expect(button(container, /and publish$/)!.disabled).toBe(true);
+    expect(text(container.querySelector(".hours-publish"))).toContain(
+      "1 question open",
+    );
+    expect(ops()).not.toContain("submit-preview");
     await unmount();
   });
 
@@ -553,42 +558,199 @@ if (
     await unmount();
   });
 
-  test("submit needs a preview, the tick and the click; nothing else sends it", async () => {
+  const publishBar = (container: Element) =>
+    container.querySelector(".hours-publish")!;
+  const submits = () => calls.filter((call) => call.op === "submit");
+
+  test("one press publishes: the entries show in place, nothing else sends them", async () => {
     reset();
     (day.blocks as { status: string }[])[1]!.status = "skipped";
     (day.blocks as { status: string }[])[0]!.status = "accepted";
     const { container, unmount } = await mount();
-    expect(ops()).not.toContain("submit");
-    const preview = button(container, "Preview submit")!;
-    expect(preview.disabled).toBe(false);
-    await click(preview);
-    const dialog = () => document.querySelector(".hours-submit")!;
-    expect(text(dialog())).toContain("08:00-09:00 Just remote investment");
+    // Previewed in the background, never submitted on its own.
     expect(ops()).toContain("submit-preview");
     expect(ops()).not.toContain("submit");
-    await click(button(dialog(), "Continue to submit..."));
-    const submit = () => button(dialog(), /^Submit 1 change/)!;
-    expect(submit().disabled).toBe(true);
-    // Clicking a disabled Submit does nothing.
-    await click(submit());
-    expect(ops()).not.toContain("submit");
-    await act(async () => {
-      dialog().querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
-    });
-    await settle();
-    expect(submit().disabled).toBe(false);
-    await click(submit());
-    const sent = calls.filter((call) => call.op === "submit");
-    expect(sent).toEqual([
+    expect(text(publishBar(container))).toContain(
+      "08:00-09:00 Just remote investment",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await click(button(container, "Publish 1 entry to Olmo"));
+    expect(submits()).toEqual([
       {
         op: "submit",
         params: { date: "2026-11-03", confirm_token: "tok-1", confirmed: true },
       },
     ]);
-    expect(text(dialog())).toContain("written");
-    await click(button(dialog(), "Close"));
-    expect(document.querySelector(".hours-submit")).toBeNull();
-    expect(calls.filter((call) => call.op === "submit")).toHaveLength(1);
+    expect(text(container.querySelector(".hours-published"))).toBe(
+      "Published to Olmo.",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await unmount();
+  });
+
+  test("the same press accepts the proposed blocks, then publishes", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    const { container, unmount } = await mount();
+    expect(ops()).not.toContain("submit-preview");
+    await click(button(container, "Accept 1 block and publish"));
+    const sequence = ops().filter((op) =>
+      ["block-accept", "submit-preview", "submit"].includes(op),
+    );
+    expect(sequence.slice(0, 3)).toEqual([
+      "block-accept",
+      "submit-preview",
+      "submit",
+    ]);
+    expect(submits()).toHaveLength(1);
+    await unmount();
+  });
+
+  test("the day and preview still load after StrictMode replays effects", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    const { container, unmount } = await mount({ strict: true, open: false });
+    expect(button(container, "Publish 1 entry to Olmo")).toBeDefined();
+    await unmount();
+  });
+
+  test("accepting a proposal cannot silently delete a tracker entry", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    answers["submit-preview"] = () => ({
+      changes: [
+        { action: "delete", existing_id: "e1", summary: "Remove old entry" },
+      ],
+      total_minutes: 0,
+      confirm_token: "tok-delete",
+      expires_at: "2999-01-01T00:00:00Z",
+    });
+    const { container, unmount } = await mount();
+    await click(button(container, "Accept 1 block and publish"));
+    expect(submits()).toHaveLength(0);
+    expect(text(container.querySelector(".hours-overwrite"))).toContain(
+      "Deletes 1 entry",
+    );
+    await click(button(container, "Publish and replace in Olmo"));
+    expect(submits()).toHaveLength(1);
+    await unmount();
+  });
+
+  test("entries already in the tracker are replaced only by a button that says so", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    answers["submit-preview"] = () => ({
+      changes: [
+        {
+          action: "update",
+          block_id: "b1",
+          existing_id: "e1",
+          entry: {},
+          summary: "08:00-09:00 Just remote investment (60 min)",
+        },
+      ],
+      total_minutes: 60,
+      confirm_token: "tok-2",
+      expires_at: "2999-01-01T00:00:00Z",
+    });
+    const { container, unmount } = await mount();
+    expect(text(container.querySelector(".hours-overwrite"))).toBe(
+      "Replaces 1 entry already in Olmo.",
+    );
+    expect(button(container, /^Publish \d/)).toBeUndefined();
+    await click(button(container, "Publish and replace in Olmo"));
+    expect(submits()).toEqual([
+      {
+        op: "submit",
+        params: { date: "2026-11-03", confirm_token: "tok-2", confirmed: true },
+      },
+    ]);
+    // A fresh preview was not needed: the shown one had not expired.
+    expect(ops().filter((op) => op === "submit-preview")).toHaveLength(1);
+    await unmount();
+  });
+
+  test("entries that changed since they were shown are not sent", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    let previews = 0;
+    answers["submit-preview"] = () => ({
+      changes: [
+        {
+          action: "create",
+          block_id: "b1",
+          entry: {},
+          summary: previews++ ? "moved" : "first",
+        },
+      ],
+      total_minutes: 60,
+      confirm_token: `tok-${previews}`,
+      // Expired already: the press previews again.
+      expires_at: T("08:00"),
+    });
+    const { container, unmount } = await mount();
+    await click(button(container, "Publish 1 entry to Olmo"));
+    expect(submits()).toHaveLength(0);
+    expect(text(publishBar(container))).toContain(
+      "The entries changed since they were shown",
+    );
+    expect(text(publishBar(container))).toContain("moved");
+    await unmount();
+  });
+
+  test("a retry uses a fresh preview even when the failed token has not expired", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    let serial = 0;
+    answers["submit-preview"] = () => ({
+      changes: [
+        { action: "create", block_id: "b1", entry: {}, summary: "New entry" },
+      ],
+      total_minutes: 60,
+      confirm_token: `retry-${++serial}`,
+      expires_at: "2999-01-01T00:00:00Z",
+    });
+    failures.submit = { error: "Try again", code: "upstream" };
+    const { container, unmount } = await mount();
+    await click(button(container, "Publish 1 entry to Olmo"));
+    delete failures.submit;
+    await click(button(container, "Publish 1 entry to Olmo"));
+    expect(submits().map((call) => call.params.confirm_token)).toEqual([
+      "retry-1",
+      "retry-2",
+    ]);
+    await unmount();
+  });
+
+  test("a failure is said in place, not in a dialog", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    failures.submit = {
+      error: "the tracker refused the entry",
+      code: "upstream",
+    };
+    const { container, unmount } = await mount();
+    await click(button(container, "Publish 1 entry to Olmo"));
+    expect(
+      text(publishBar(container).querySelector('[role="alert"]')),
+    ).toContain("the tracker refused the entry");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    failures["submit-preview"] = {
+      error: "no API key: set OLMO_API_KEY",
+      code: "config",
+    };
+    const second = await mount();
+    expect(text(publishBar(second.container))).toContain("no API key");
+    expect(button(second.container, /Publish/)!.disabled).toBe(true);
+    await second.unmount();
     await unmount();
   });
 
@@ -716,18 +878,16 @@ if (
     await unmount();
   });
 
-  test("the preview shows the time worked beside the time reported", async () => {
+  test("the entries to publish show the time worked beside the time reported", async () => {
     reset();
     const blocks = day.blocks as Record<string, unknown>[];
     blocks[1]!.status = "skipped";
     blocks[0]!.status = "accepted";
     blocks[0]!.worked_minutes = 52;
     const { container, unmount } = await mount();
-    await click(button(container, "Preview submit"));
-    expect(text(document.querySelector(".hours-worked-total"))).toBe(
+    expect(text(container.querySelector(".hours-worked-total"))).toBe(
       "Worked 52m, reported 1h: each block is rounded up to whole 15-minute units.",
     );
-    await click(button(document.querySelector(".hours-submit")!, "Close"));
     expect(calls.filter((call) => call.op === "submit")).toHaveLength(0);
     await unmount();
   });

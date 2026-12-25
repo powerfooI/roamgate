@@ -1,0 +1,115 @@
+/*
+ * The Files viewer's fuzzy finder (<leader>e, :findfile) and open files'
+ * switcher (<leader>b, :buffers): a box over the page, as the shortcut
+ * help, in the app's colors.
+ */
+.file-finder {
+  --ff-surface: var(--shell-panel, var(--panel));
+  --ff-border: var(--shell-border, var(--viewer-border));
+  --ff-muted: var(--muted);
+  --ff-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: max(8vh, env(safe-area-inset-top));
+  background: rgb(0 0 0 / 0.45);
+}
+
+.file-finder-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100% - 24px));
+  max-height: min(70vh, 70dvh);
+  overflow: hidden;
+  border: 1px solid var(--ff-border);
+  border-radius: 10px;
+  background: var(--ff-surface);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.45);
+}
+
+.file-finder-input {
+  flex: none;
+  margin: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ff-border);
+  border-radius: 6px;
+  background: var(--input-bg, transparent);
+  color: inherit;
+  font: 14px var(--ff-mono);
+}
+
+.file-finder-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow: auto;
+  list-style: none;
+}
+
+.file-finder-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  font: 13px var(--ff-mono);
+  white-space: nowrap;
+}
+
+.file-finder-row.is-selected {
+  background: var(--accent-soft, rgb(127 127 127 / 0.2));
+  outline: 1px solid var(--accent, currentColor);
+  outline-offset: -1px;
+}
+
+.file-finder-name {
+  flex: none;
+  font-weight: 600;
+}
+
+.file-finder-row.is-open .file-finder-name::after {
+  content: " ●";
+  color: var(--ff-muted);
+  font-weight: 400;
+}
+
+.file-finder-directory {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ff-muted);
+}
+
+.file-finder-empty {
+  padding: 10px;
+  color: var(--ff-muted);
+}
+
+.file-finder-foot {
+  margin: 0;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--ff-border);
+  color: var(--ff-muted);
+  font-size: 12px;
+}
+
+.file-finder-foot kbd {
+  font: 11px var(--ff-mono);
+  padding: 1px 5px;
+  border: 1px solid var(--ff-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+@media (pointer: coarse) {
+  .file-finder-row {
+    min-height: 44px;
+  }
+}

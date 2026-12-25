@@ -67,6 +67,9 @@ type ScrollTo = "center" | "start" | "end" | "nearest" | "reveal" | "none";
 
 type CursorState = { at: number; col: number; scroll: ScrollTo };
 
+/** The review's own two-key commands: `gs`, and the language server's. */
+const LSP_SEQUENCES = ["gs", "gd", "gD", "gy", "gi"];
+
 /** How long a go-to request (Files' Review, a thread) is taken. */
 export const GO_TO_FRESH_MS = 10_000;
 
@@ -151,6 +154,10 @@ export type DiffCursor = {
   clearSelection: () => void;
   /** Puts the cursor on a row of the model, scrolling to it. */
   moveTo: (row: number) => void;
+  /** The cursor's column in its row's text. */
+  column: () => number;
+  /** Puts the cursor on a row at a column; `scroll`: centred, else kept. */
+  place: (row: number, column: number, scroll?: boolean) => void;
   /** `:ask`, `:suggest`: a comment on the cursor's or the `V` lines. */
   comment: (mode: CommentMode) => boolean;
 };
@@ -194,6 +201,8 @@ export function useDiffCursor({
   skipRow,
   revealRow,
   searchElsewhere,
+  lspKey,
+  onShortcut,
 }: {
   enabled: boolean;
   sections: readonly DiffCursorSection[];
@@ -262,6 +271,16 @@ export function useDiffCursor({
    * null when none has.
    */
   searchElsewhere?: (pattern: string) => Promise<string | null>;
+  /**
+   * The language server's keys (gd, gD, gy, gi) at the cursor; true when
+   * taken.
+   */
+  lspKey?: (key: string) => boolean;
+  /**
+   * A rebindable shortcut of the Files viewer the review runs too (F12,
+   * Shift+F12, Back, Forward...): true when it ran.
+   */
+  onShortcut?: (event: KeyboardEvent) => boolean;
 }): DiffCursor {
   // The same files (keys and patches): the same model, whatever array
   // they came in.
@@ -309,7 +328,7 @@ export function useDiffCursor({
   const wantCol = useRef(0);
   /** Side by side, the side j / k stay on. */
   const splitSide = useRef<"left" | "right">("right");
-  const machine = useKeyMachine(["gs"]);
+  const machine = useKeyMachine(LSP_SEQUENCES);
   const instances = useRef(new Map<string, DiffSurfaceInstance>());
   /** The cursor's row as a place, to find it again in a new model. */
   const place = useRef<{
@@ -1006,6 +1025,11 @@ export function useDiffCursor({
     if (row?.kind === "-") splitSide.current = "left";
     else if (row?.kind === "+") splitSide.current = "right";
     const side = split ? splitSide.current : null;
+    if (
+      (key === "gd" || key === "gD" || key === "gy" || key === "gi") &&
+      lspKey?.(key)
+    )
+      return true;
     switch (key) {
       case "j":
       case "ArrowDown":
@@ -1201,6 +1225,12 @@ export function useDiffCursor({
         store.get().overlayOpen,
       ) !== "review"
     ) {
+      machine.reset();
+      return;
+    }
+    if (onShortcut?.(event.nativeEvent)) {
+      event.preventDefault();
+      event.stopPropagation();
       machine.reset();
       return;
     }
@@ -1442,6 +1472,9 @@ export function useDiffCursor({
     selection: () => anchor,
     clearSelection: () => setAnchor(null),
     moveTo: (row) => jumpTo(row, undefined, "center"),
+    column: () => cursor.col,
+    place: (row, column, scroll = false) =>
+      jumpTo(row, column, scroll ? "center" : "none"),
     comment: commentHere,
   };
 }

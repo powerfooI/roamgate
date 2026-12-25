@@ -731,6 +731,16 @@ resolved paths. Without an entry for the host no command runs there. A
 node can allow its own local checkouts independently. An out-of-checkout
 location comes back as an absolute path with `inside: false`, without its line text.
 
+A review's diff asks with `root`, the repository its diff is of when that
+is not the workspace's checkout (authorized as git.diff's `root`: a
+repository a pane of the workspace is in), the path then relative to it,
+and with `text`, the line it shows at the position. The relay checks that
+line against the file it syncs: another text there (the review shows
+another version than the checkout's at that line) fails the call as a
+place not known to the language server, and nothing is asked.
+`lsp.status` with `head: true` adds the checkout's HEAD commit, for the
+review to say when it shows another commit than the one checked out.
+
 The relay picks the server from the file's extension and the project
 markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
 `[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,

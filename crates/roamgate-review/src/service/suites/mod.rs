@@ -9,6 +9,7 @@ mod integrity;
 mod main_suite;
 mod rendered;
 mod shared;
+mod stack;
 mod step;
 
 use std::path::Path;
@@ -55,6 +56,10 @@ pub(crate) struct Host {
     pub reply_how: Option<ReplyHow>,
     /// What loadState answers, when the host has it.
     pub state: Option<String>,
+    /// What loadStackBase answers (the outer None: the host has none).
+    pub stack_base: Mutex<Option<Option<String>>>,
+    /// How many times loadStackBase was asked.
+    pub stack_reads: AtomicI64,
     pub forge: Option<Arc<dyn ReviewForge>>,
     pub tools: bool,
     pub prompts: Mutex<Vec<Prompted>>,
@@ -140,6 +145,12 @@ impl ReviewHost for Host {
         entries: Vec<(String, String)>,
     ) -> Option<Load<Vec<Option<String>>>> {
         self.heads.as_ref().map(|load| load(connection_id, entries))
+    }
+
+    fn load_stack_base(&self, _: &ReviewSession) -> Option<Load<Option<String>>> {
+        let base = self.stack_base.lock().unwrap().clone()?;
+        self.stack_reads.fetch_add(1, Ordering::SeqCst);
+        Some(ready(Ok(base)))
     }
 
     fn load_file(

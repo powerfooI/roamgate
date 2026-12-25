@@ -363,6 +363,17 @@ to return to the current tab, even after switching tabs with the inspector open.
   rendered (Markdown, images, PDFs, audio and video players), else a
   download; a missing file says it was not found. A middle or Ctrl click
   opens it in a tab of its own; web addresses stay links to the web.
+  A bare line in backticks right after such a link (`` `:340` ``) is that
+  file at that line. In a Work item's text, a relative path opens from the
+  first that holds the file of the workspace's checkout and the item's
+  project roots (the server looks on the project's other machines); one
+  none of them holds says where it was looked for. An agent's chat
+  messages and their threads link to files the same way, opened in Files,
+  never as a browser tab: a relative path opens from the first of the
+  workspace's checkout, the agent's folder and the two folders above
+  them that holds it; a link whose target names no line takes its label's
+  (``[`a.rs:34-47`](wt/a.rs)``), and a bare `` `a.rs:50` `` after a link
+  to that file is that file.
 - Files and Changes are one review of the checkout.
   A comment written in Files, on the source or the rendered Markdown, HTML
   or diagram, is a thread of the checkout's review, the one Changes writes
@@ -1695,6 +1706,26 @@ typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
 - A file opened from a review of a commit, a branch or the staged changes
   says "definitions from the working tree": the server knows the checkout's
   files as they are on disk.
+- The [review](#review)'s diff has them too, on the new side's lines and
+  the unchanged ones: Ctrl/Cmd-click, `F12`, `gd` (`gD`, `gy`, `gi`) or
+  `:def` go to the definition, in the review when it shows that line (at
+  its hunk), else in the Files viewer; `Shift+F12` or `:refs` list the
+  references beside the diff, each opening its place the same way; a name
+  pointed at, `Alt+H` or `:hover` shows its hover; `:symbol NAME` searches
+  the project's symbols; `Ctrl+O` / `Ctrl+I` (`:back`, `:forward`) step
+  back and forward through the jumps. The review keeps its own `gr`
+  (reload) and `K` (10 lines up), so references are `Shift+F12` and the
+  hover `Alt+H` there, and there is no split to open a definition beside.
+  The server's state shows in the header of the cursor's file. It works on
+  the checkout whose files the diff's new side is: the working tree for
+  the working and staged changes, the repository the diff is of (another
+  repository of the workspace, a merge request's review worktree), at its
+  HEAD for a commit, a branch or a merge request. When the shown version is
+  not that checkout's (the staged version of a file with unstaged changes
+  too, a commit or head other than the one checked out, the last step) it
+  says "definitions from the working tree". A line the server's file has
+  another text at, or a removed line whose text is not at its place, is not
+  known to the server: the review says so rather than guess.
 
 ## Workspace threads
 
@@ -1735,7 +1766,11 @@ inspector's Reviews tab as its [Local reviews](#local-reviews), the ones with
 new commits or discussions waiting on you first. Closing a review (Option+R
 again, `:q`, Esc) only hides it, back to what the inspector showed: Option+R
 brings it back as you left it (view, place, drafts), and a workspace's other
-repositories keep theirs too. On a phone, Back closes it too. When the
+repositories keep theirs too. The review Option+R brings back follows the
+workspace's latest activity: when another of its reviews gets a thread, a
+comment or new code after the one shown (a branch an agent answered on
+today, beside a merge request reviewed days ago), Option+R shows that one
+instead; a review you open yourself stays until something newer happens. On a phone, Back closes it too. When the
 code changes under an open review it says so; `R`, `gr`, `:e` (or **Reload**) reads it
 again, and comments follow their code or show as outdated.
 
@@ -1839,7 +1874,11 @@ again, and comments follow their code or show as outdated.
   doing and for how long, until it answers there.
 - `gf` (or a file's **Open**) opens the file at the cursor line in the
   Files preview, as the checkout has it now; Option+R comes back to the
-  review. The preview moves with Vim keys too (`j`/`k`, `gg`/`G`, `/`,
+  review.
+- A source file's [language server](#language-servers) answers on the
+  diff's lines: Ctrl/Cmd-click or `gd` goes to a definition, `Shift+F12`
+  lists the references, pointing at a name shows its hover, `:symbol`
+  searches, `Ctrl+O` comes back. The preview moves with Vim keys too (`j`/`k`, `gg`/`G`, `/`,
   Ctrl-d/u...) unless `:vim` turned them off, and `:files` (or its button
   beside refresh) hides the file tree next to it, until shown again.
 - Vim-style keys throughout: counts, `gg`/`G`, Ctrl-d/u/f/b, `{`/`}` hunks, `]`/`[`
@@ -2040,6 +2079,10 @@ A source file's [language server](#language-servers):
 | `:refs` (`:references`)    | lists the references to the name at the cursor (`Shift+F12`) |
 | `:symbol` (`:sym`, `NAME`) | searches the project's symbols                               |
 | `:hover`                   | the hover of the name at the cursor (`K`, `Alt+H`)           |
+
+In a review's diff the same commands answer on the cursor's line (no
+`:vdef`: no split), with `:back` and `:forward` (`Ctrl+O`, `Ctrl+I`)
+through its jumps.
 
 The Files tree, its toolbar's:
 
@@ -2924,7 +2967,7 @@ with no owner is a note for you alone. An agent sets a project's
 coordinator with `work_project` (`coordinator: CONNECTION/PANE`), and its
 parent project (`parent`), when you ask.
 
-Agents keep the board true with their `work_*` tools (`work_list`,
+Every task an agent starts or delegates goes on the board as it starts, an item in Doing it owns (Roamgate's rules and skill say so first). Agents keep the board true with their `work_*` tools (`work_list`,
 `work_add`, `work_update`, `work_done`, `work_reopen`, `work_adopt`,
 `work_comment_edit`, `work_comment_delete`, `work_project`; the review
 client's `roamgate-review work` does the same for a session without
@@ -3230,10 +3273,17 @@ search the same way. See
   answered in place (the model's guess first; every answer is recorded,
   **Remember** makes it stick), blocks to accept, edit, split, delete or
   explain. **Timeline** opens the provider's cleaned timeline with the blocks
-  over it, and the gaps to claim. Submitting is a
-  click only: **Preview submit** (off while questions are open) shows exactly
-  what would be written, then a confirmation with **I checked these entries**
-  sends it. The full view works on a phone.
+  over it, and the gaps to claim. Publishing is one press: under the day, the
+  entries that would be written show as soon as no question is open
+  (previewed in the background, nothing written), and **Publish N entries to
+  Olmo** sends them; with proposed blocks left it reads **Accept N blocks and
+  publish** and accepts them first. Entries that would replace or delete ones
+  already in the tracker are said on the bar, and the button then reads
+  **Publish and replace**. If accepting proposals reveals a replacement or
+  deletion, review it and press **Publish and replace** to confirm.
+  If the entries changed since they were shown,
+  nothing is sent and the bar says so. Success and failures show in place.
+  The full view works on a phone.
   `roamgate activity` prints the same totals in a terminal
   ([command line](docs/activity.md#command-line)).
 - [Command-line tools](docs/DEPLOYMENT.md#command-line-management) such as
@@ -3296,6 +3346,8 @@ keyboard button (or `?`, `:help`) shows them all, then its Vim keys.
 | The project's symbols                          | `Option+Shift+S`                                                       | `Alt+Shift+S`                                 | `:symbol`                  |
 | Back / Forward                                 | `Ctrl+O` / `Ctrl+I`, `Cmd+[` / `Cmd+]`, `Option+Left` / `Option+Right` | `Ctrl+O` / `Ctrl+I`, `Alt+Left` / `Alt+Right` | `:back`, `:forward`        |
 | Find a file (the tree's search)                | `Option+P`                                                             | `Alt+P`                                       | `:search`                  |
+| Find a file by fuzzy name                      | `Cmd+P`, Leader `e`                                                    | `Ctrl+P`, Leader `e`                          | `:findfile` (`:ff`)        |
+| Switch among the open files                    | `Option+B`, Leader `b`                                                 | `Alt+B`, Leader `b`                           | `:buffers` (`:ls`)         |
 | Focus the file tree                            | `Option+Shift+E`                                                       | `Alt+Shift+E`                                 | `:tree`                    |
 | Previous / next file tab                       | `Ctrl+Option+[` / `]`                                                  | `Ctrl+Alt+[` / `]`                            | `:tabprevious`, `:tabnext` |
 | Close the file's tab (split: the focused side) | `Option+Shift+W`                                                       | `Alt+Shift+W`                                 | `:q`                       |
@@ -3304,6 +3356,16 @@ keyboard button (or `?`, `:help`) shows them all, then its Vim keys.
 | The file reviewed, or not                      | `Option+V`                                                             | `Alt+V`                                       | `:reviewed`                |
 | Split the view / one side again                | `Option+Cmd+\`                                                         | `Ctrl+Alt+\`                                  | `:vsplit`                  |
 | Focus the other side                           | `Ctrl+\`                                                               | `Alt+\`                                       | `:wincmd`                  |
+
+The leader key, Space unless changed in Preferences > Keyboard shortcuts
+(Space, `,`, `\` or `;`), starts Vim-style sequences in the file shown, not
+in the tree (Space selects there): Leader `e` opens the fuzzy finder over
+every file of the checkout (tracked, then untracked but not ignored), the
+open and recent files first; Leader `b` lists the open files only. Typing
+narrows the list as fzf does, the name weighing above its folders; Up /
+Down, `Ctrl+N` / `Ctrl+P` or `Ctrl+J` / `Ctrl+K` move; Enter opens the file
+here, `Ctrl+V` beside it and `Ctrl+S` under it (the view split); Esc
+closes, the focus back where it was.
 
 App shortcuts also work from a message box (an agent chat's composer or its
 Vim box, a terminal's composer, a review comment) whenever the key edits no

@@ -426,6 +426,20 @@ pub trait WorkDeps: Send + Sync + 'static {
     ) -> BoxFuture<'a, GitRead> {
         Box::pin(async { GitRead::default() })
     }
+    /// A branch of a checkout on its connection, the branch it sits on in
+    /// its stack (`base`: the link's) and its own commits, counted and,
+    /// when `list`, listed, read now (roamgate_git::stack's
+    /// `BranchStack`); None when it is no branch there.
+    fn branch_stack<'a>(
+        &'a self,
+        _root: &'a str,
+        _branch: &'a str,
+        _base: Option<&'a str>,
+        _list: bool,
+        _connection_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Value>> {
+        Box::pin(async { None })
+    }
     fn has_read_file(&self) -> bool {
         false
     }
@@ -1024,6 +1038,7 @@ impl WorkService {
                 ]),
                 coordinator: None,
                 parent: None,
+                workspaces: Vec::new(),
             })
         })
     }
@@ -1150,6 +1165,9 @@ impl WorkService {
         let name = one_line(str_param(params, "name").unwrap_or(""), 80).to_lowercase();
         if name.is_empty() {
             return Err(WorkError::invalid("name is required"));
+        }
+        if params.get("delete") == Some(&Value::Bool(true)) {
+            return self.project_delete(str_param(params, "id"), &name, meta);
         }
         let existing = self.read(|store| {
             str_param(params, "id")
@@ -1278,6 +1296,55 @@ impl WorkService {
         } else {
             existing.as_ref().and_then(|p| p.tags.clone())
         };
+        let mut workspaces = existing
+            .as_ref()
+            .map(|p| p.workspaces.clone())
+            .unwrap_or_default();
+        let mut moved_from: Vec<WorkProject> = Vec::new();
+        if let Some(address) = str_param(params, "unpin_workspace") {
+            let (connection_id, workspace_id) =
+                self.workspace_address(address, default_connection.as_deref())?;
+            let before = workspaces.len();
+            workspaces.retain(|pin| {
+                !(pin.connection_id == connection_id && pin.workspace_id == workspace_id)
+            });
+            if workspaces.len() == before {
+                return Err(WorkError::not_found(format!(
+                    "{connection_id}/{workspace_id} is not pinned to {name}"
+                )));
+            }
+        }
+        if let Some(address) = str_param(params, "pin_workspace") {
+            let (connection_id, workspace_id) =
+                self.workspace_address(address, default_connection.as_deref())?;
+            let pin = self.workspace_pin(&connection_id, &workspace_id).await?;
+            workspaces.retain(|each| {
+                !(each.connection_id == pin.connection_id && each.workspace_id == pin.workspace_id)
+            });
+            workspaces.push(pin.clone());
+            // A workspace is pinned to one project: the others let it go.
+            moved_from = self.read(|store| {
+                store
+                    .projects()
+                    .iter()
+                    .filter(|other| existing.as_ref().is_none_or(|mine| mine.id != other.id))
+                    .filter(|other| {
+                        other.workspaces.iter().any(|each| {
+                            each.connection_id == pin.connection_id
+                                && each.workspace_id == pin.workspace_id
+                        })
+                    })
+                    .cloned()
+                    .map(|mut other| {
+                        other.workspaces.retain(|each| {
+                            !(each.connection_id == pin.connection_id
+                                && each.workspace_id == pin.workspace_id)
+                        });
+                        other
+                    })
+                    .collect()
+            });
+        }
         let project = WorkProject {
             id,
             name,
@@ -1286,8 +1353,14 @@ impl WorkService {
             tags,
             coordinator,
             parent,
+            workspaces,
         };
-        self.write(|store| store.save_project(project.clone()))?;
+        self.write(|store| {
+            for other in &moved_from {
+                store.save_project(other.clone())?;
+            }
+            store.save_project(project.clone())
+        })?;
         self.push(WorkPush {
             changed: vec!["projects"],
             item: None,
@@ -1308,6 +1381,100 @@ impl WorkService {
             }),
         });
         Ok(project)
+    }
+
+    /// `work_project {delete: true}`: removes a project with no items and
+    /// no subprojects; moving them out first is the caller's job.
+    fn project_delete(
+        &self,
+        id: Option<&str>,
+        name: &str,
+        meta: &WorkMeta,
+    ) -> WorkResult<WorkProject> {
+        // Select, check and remove under the same lock. A stale id must
+        // never fall back to another project that now uses the name.
+        let project = self.write(|store| {
+            let Some(project) = store
+                .projects()
+                .iter()
+                .find(|p| match id {
+                    Some(id) => p.id == id && p.name == name,
+                    None => p.name == name || p.id == name,
+                })
+                .cloned()
+            else {
+                return Err(WorkError::not_found(format!(
+                    "no project {}",
+                    slice_utf16(name, 40)
+                )));
+            };
+            let items = store
+                .items()
+                .iter()
+                .filter(|item| item.project == project.id)
+                .count();
+            let subprojects = store
+                .projects()
+                .iter()
+                .filter(|each| each.parent.as_deref() == Some(project.id.as_str()))
+                .map(|each| each.name.clone())
+                .collect::<Vec<_>>();
+            if items > 0 {
+                return Err(WorkError::with(
+                    format!(
+                        "{} has {items} item{}: move them to another project first \
+                         (work_update project)",
+                        project.name,
+                        if items == 1 { "" } else { "s" }
+                    ),
+                    "conflict",
+                ));
+            }
+            if !subprojects.is_empty() {
+                return Err(WorkError::with(
+                    format!(
+                        "{} has subprojects ({}): give them another parent first",
+                        project.name,
+                        subprojects.join(", ")
+                    ),
+                    "conflict",
+                ));
+            }
+            store.remove_project(&project.id)?;
+            Ok(project)
+        })?;
+        self.push(WorkPush {
+            changed: vec!["projects"],
+            item: None,
+            by: meta.by,
+            summary: meta
+                .is_agent()
+                .then(|| summary_of(meta, &format!("deleted project {}", project.name))),
+        });
+        Ok(project)
+    }
+
+    /// A workspace's address, `CONNECTION/WORKSPACE` (`local/w17`), or a
+    /// workspace id on the default connection.
+    fn workspace_address(
+        &self,
+        address: &str,
+        default_connection: Option<&str>,
+    ) -> WorkResult<(String, String)> {
+        let address = js_trim(address);
+        let (connection_id, workspace_id) = match address.rsplit_once('/') {
+            Some((connection, workspace)) => (connection.to_owned(), workspace.to_owned()),
+            None => (
+                default_connection.unwrap_or("local").to_owned(),
+                address.to_owned(),
+            ),
+        };
+        if connection_id.is_empty() || workspace_id.is_empty() || workspace_id.contains(':') {
+            return Err(WorkError::invalid(
+                "a workspace is CONNECTION/WORKSPACE, local/w17 say (its workspace id, as agent_sessions lists it)",
+            ));
+        }
+        Ok((connection_id, workspace_id))
     }
 
     /// The tags an item given none gets by itself, from its words.
@@ -3194,6 +3361,34 @@ impl WorkService {
             root: found.path,
             path: None,
         })
+    }
+
+    /// `bridge.work.branch`: a branch link's checkout, and the branch as it
+    /// is now: the branch it sits on in its stack and its own commits
+    /// (`stack`, null when the checkout cannot say), so what an item shows
+    /// of its branch follows it through rebases and its stack's moves.
+    /// `commits: false` counts them without listing them.
+    pub async fn branch(&self, params: &Params) -> WorkResult<Value> {
+        let link = parse_work_link(params.get("link").unwrap_or(&Value::Null))?;
+        let WorkLink::Branch { name, base, .. } = &link else {
+            return Err(WorkError::invalid("only a branch link has commits"));
+        };
+        let list = params
+            .get("commits")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let target = self.link_target(params).await?;
+        let stack = self
+            .deps()
+            .branch_stack(
+                &target.root,
+                name,
+                base.as_deref(),
+                list,
+                target.connection_id.as_deref(),
+            )
+            .await;
+        Ok(json!({"target": target.to_json(), "stack": stack}))
     }
 
     /// A commit or branch link without its checkout, or a relative file

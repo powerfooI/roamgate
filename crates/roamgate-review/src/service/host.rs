@@ -111,6 +111,12 @@ pub trait ReviewHost: Send + Sync + 'static {
     fn load_state(&self, session: &ReviewSession) -> Option<Load<String>> {
         None
     }
+    /// The base a review that follows its stack compares its branch with
+    /// now (roamgate_git::stack), as a review writes a base; `None`
+    /// inside: the branch is not there.
+    fn load_stack_base(&self, session: &ReviewSession) -> Option<Load<Option<String>>> {
+        None
+    }
     /// The commits these refs name in their checkouts (`null`: none).
     fn load_heads(
         &self,

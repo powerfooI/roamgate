@@ -29,6 +29,20 @@ Markdown as written (no shell quoting) and know your pane and name; their
 arguments are the options below (`comment_id` for `--comment`, `review`
 for `--session`). The client stays the way without them.
 
+## Every new task goes on the Work board, at once
+
+**Every task you start or delegate gets a Work item with `work_add`
+before or as the work starts, never after.** That is a request of the
+user's, a subagent you spawn, a bug you find and decide to fix, a
+follow-up you take on. The item is in Doing, owned by you (your session,
+and the subagent's task id when one does it), one item per task, `part`
+of a bigger item when it has one. Keep it true as you go with
+`work_update`: Verify with an ask saying what to try once it is built and
+deployed, For you with an ask when it needs the user, Done when nothing
+is left to check. The board is how the user follows the work: a task
+that is not on it is invisible to them. A question answered in the chat
+needs no item. (More in [The Work board](#the-work-board).)
+
 ## Two kinds of comment
 
 - **Discussion**: the conversation between you and the user. Private.

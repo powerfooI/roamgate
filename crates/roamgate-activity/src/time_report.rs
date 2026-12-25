@@ -3,7 +3,7 @@
 //! per day (never two provider processes for one day). `submit` goes out
 //! only with a token this bridge got from a `submit-preview` of the same
 //! day, once, and with `confirmed: true`, which only the Hours view's
-//! confirmation sends; nothing in Roamgate submits on its own.
+//! publish button sends; nothing in Roamgate submits on its own.
 //!
 //! `day` answers at once with the day as last shown (this server's copy,
 //! else the provider's `stored` one) and `checking: true`, and checks it in
@@ -507,7 +507,7 @@ impl TimeReport {
             }
             "submit" => {
                 let day = date(request.get("date"), "date")?;
-                // The Hours view sends this only from its confirmation step.
+                // The Hours view sends this only from its publish button.
                 if request.get("confirmed") != Some(&Value::Bool(true)) {
                     return Err(forbidden("Submitting needs an explicit confirmation."));
                 }

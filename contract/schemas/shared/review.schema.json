@@ -831,6 +831,16 @@
           "type": "boolean",
           "description": "A range opened against Automatic's base (no base named): it follows that base when it moves between the local default branch and its remote counterpart, its comments with it. False for a base someone named; absent on reviews from before."
         },
+        "stack": {
+          "type": "object",
+          "properties": {
+            "asked": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "A branch's review that follows its stack (a work item's branch link): its base is the branch it sits on, read again as the stack moves (a branch below rebased, landed or deleted), its comments with it. `asked`: the base its link names, kept while it is a branch there."
+        },
         "gitlab": {
           "type": "boolean",
           "description": "A review of a GitLab merge request (target `mr`): its discussions and draft notes are shown. Always false for a local review."
@@ -981,6 +991,16 @@
         "automaticBase": {
           "type": "boolean",
           "description": "A range opened against Automatic's base (no base named): it follows that base when it moves between the local default branch and its remote counterpart, its comments with it. False for a base someone named; absent on reviews from before."
+        },
+        "stack": {
+          "type": "object",
+          "properties": {
+            "asked": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "A branch's review that follows its stack (a work item's branch link): its base is the branch it sits on, read again as the stack moves (a branch below rebased, landed or deleted), its comments with it. `asked`: the base its link names, kept while it is a branch there."
         },
         "gitlab": {
           "type": "boolean",

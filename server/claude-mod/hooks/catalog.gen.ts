@@ -609,6 +609,10 @@ export const MOD_TOOLS: readonly {
               "name": {
                 "type": "string"
               },
+              "base": {
+                "type": "string",
+                "maxLength": 300
+              },
               "path": {
                 "type": "string"
               },
@@ -634,7 +638,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?, base?} (its commits and review follow the branch, compared with the branch it sits on in its stack: base names that branch, else the nearest one below it is found), decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "text": {
           "type": "string"
@@ -802,6 +806,10 @@ export const MOD_TOOLS: readonly {
               "name": {
                 "type": "string"
               },
+              "base": {
+                "type": "string",
+                "maxLength": 300
+              },
               "path": {
                 "type": "string"
               },
@@ -827,7 +835,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?, base?} (its commits and review follow the branch, compared with the branch it sits on in its stack: base names that branch, else the nearest one below it is found), decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "add_links": {
           "type": "array",
@@ -873,6 +881,10 @@ export const MOD_TOOLS: readonly {
               "name": {
                 "type": "string"
               },
+              "base": {
+                "type": "string",
+                "maxLength": 300
+              },
               "path": {
                 "type": "string"
               },
@@ -898,7 +910,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?, base?} (its commits and review follow the branch, compared with the branch it sits on in its stack: base names that branch, else the nearest one below it is found), decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "remove_links": {
           "type": "array",
@@ -944,6 +956,10 @@ export const MOD_TOOLS: readonly {
               "name": {
                 "type": "string"
               },
+              "base": {
+                "type": "string",
+                "maxLength": 300
+              },
               "path": {
                 "type": "string"
               },
@@ -969,7 +985,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?, base?} (its commits and review follow the branch, compared with the branch it sits on in its stack: base names that branch, else the nearest one below it is found), decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "source": {
           "type": "string",
@@ -1195,7 +1211,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_project",
     "command": "work",
-    "description": "Declare or change a project of the Work board, only when the user asked: its name, the checkouts it spans (roots: paths, or {connectionId, path}), its done rule ({kind: deployed}: this Roamgate's running build holds the commit; {kind: branch, root, branch}: the commit is reachable from that branch in that checkout), suggested tags, its coordinator (the session, CONNECTION/PANE, that takes and is told of the items nobody owns; null clears it), its parent (the project it is part of: a subproject's items show on its parent's board too; null: its own; the closest root decides which project holds a checkout).",
+    "description": "Declare or change a project of the Work board, only when the user asked: its name, the checkouts it spans (roots: paths, or {connectionId, path}), its done rule ({kind: deployed}: this Roamgate's running build holds the commit; {kind: branch, root, branch}: the commit is reachable from that branch in that checkout), suggested tags, its coordinator (the session, CONNECTION/PANE, that takes and is told of the items nobody owns; null clears it), its parent (the project it is part of: a subproject's items show on its parent's board too; null: its own; the closest root decides which project holds a checkout), a workspace pinned to it (pin_workspace, CONNECTION/WORKSPACE as agent_sessions lists it: its board is this project's whatever its folder; unpin_workspace undoes it), or delete: true (an empty project with no subprojects only).",
     "deferred": true,
     "inputSchema": {
       "type": "object",
@@ -1272,6 +1288,15 @@ export const MOD_TOOLS: readonly {
             "string",
             "null"
           ]
+        },
+        "pin_workspace": {
+          "type": "string"
+        },
+        "unpin_workspace": {
+          "type": "string"
+        },
+        "delete": {
+          "type": "boolean"
         }
       },
       "required": [

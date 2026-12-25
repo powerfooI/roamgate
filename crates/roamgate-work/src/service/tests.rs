@@ -19,6 +19,7 @@ use roamgate_base::paths::{DataContext, Platform};
 
 type GitFn = dyn Fn(&str, &[String], Option<&str>) -> GitRead + Send + Sync;
 type ReadFn = dyn Fn(&str, &str, Option<&str>) -> Option<String> + Send + Sync;
+type BranchFn = dyn Fn(&str, &str, Option<&str>, bool, Option<&str>) -> Option<Value> + Send + Sync;
 
 /// An in-memory review store with what the board asks of it.
 #[derive(Default)]
@@ -340,6 +341,7 @@ struct Fake {
     notified: Mutex<Vec<String>>,
     cleared: Mutex<Vec<String>>,
     git: Option<Box<GitFn>>,
+    branch_stack: Option<Box<BranchFn>>,
     read_file: Option<Box<ReadFn>>,
     sessions: Option<Vec<String>>,
     deployed: Mutex<Option<String>>,
@@ -384,6 +386,20 @@ impl WorkDeps for Fake {
             .as_ref()
             .map(|git| git(root, &args, connection_id))
             .unwrap_or_default();
+        ready(read)
+    }
+    fn branch_stack<'a>(
+        &'a self,
+        root: &'a str,
+        branch: &'a str,
+        base: Option<&'a str>,
+        list: bool,
+        connection_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Value>> {
+        let read = self
+            .branch_stack
+            .as_ref()
+            .and_then(|read| read(root, branch, base, list, connection_id));
         ready(read)
     }
     fn has_read_file(&self) -> bool {
@@ -1005,6 +1021,21 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
     let calls: Arc<Mutex<Vec<String>>> = Arc::default();
     let seen = calls.clone();
     let kit = setup_with(move |fake| {
+        fake.branch_stack = Some(Box::new(|root, branch, base, list, connection| {
+            let commits = [
+                json!({"sha": "f".repeat(40), "subject": format!("{root} on {}", connection.unwrap_or("-"))}),
+            ];
+            let mut stack = json!({
+                "branch": branch, "headSha": "f".repeat(40),
+                "base": base.unwrap_or("task/below"),
+                "baseFrom": if base.is_some() { "link" } else { "stack" },
+                "count": 1,
+            });
+            if list {
+                stack["commits"] = json!(commits);
+            }
+            Some(stack)
+        }));
         fake.git = Some(Box::new(move |root, args, _| {
             seen.lock().unwrap().push(args.join(" "));
             let held: &[&str] = match root {
@@ -1155,6 +1186,66 @@ async fn a_commit_or_branch_link_opens_in_the_checkout_that_holds_it_its_root_el
         .await
         .unwrap(),
         json!({"target": {"connectionId": "desktop", "root": "/g/2.0/gstreamer"}})
+    );
+    // A branch link's commits as they are now: read in the checkout that
+    // holds it, against its own base when it names one.
+    let branch = |link: Value| {
+        let params = p(json!({"item": item.id, "link": link}));
+        async move { handle_work_rpc(service, "bridge.work.branch", &params).await }
+    };
+    let read = branch(json!({"kind": "branch", "name": "feature"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        read["target"],
+        json!({"connectionId": "desktop", "root": "/g/2.0/gstreamer"})
+    );
+    assert_eq!(read["stack"]["base"], "task/below");
+    assert_eq!(read["stack"]["baseFrom"], "stack");
+    assert_eq!(
+        read["stack"]["commits"][0]["subject"],
+        "/g/2.0/gstreamer on desktop"
+    );
+    // Counted only, its commits not read until they are shown.
+    let params = p(json!({"item": item.id, "commits": false,
+        "link": {"kind": "branch", "name": "feature"}}));
+    let read = handle_work_rpc(service, "bridge.work.branch", &params)
+        .await
+        .unwrap();
+    assert_eq!(read["stack"]["count"], 1);
+    assert_eq!(read["stack"].get("commits"), None);
+    let read = branch(json!({"kind": "branch", "name": "feature", "base": "main"}))
+        .await
+        .unwrap();
+    assert_eq!(read["stack"]["base"], "main");
+    assert_eq!(read["stack"]["baseFrom"], "link");
+    assert_eq!(
+        branch(json!({"kind": "commit", "sha": "abcd1234"}))
+            .await
+            .unwrap_err()
+            .message,
+        "only a branch link has commits"
+    );
+    assert_eq!(
+        branch(json!({"kind": "branch", "name": "feature", "base": "-x"}))
+            .await
+            .unwrap_err()
+            .message,
+        "link.base must be a branch name"
+    );
+    // A branch link's base given again replaces the link's.
+    service
+        .update(
+            &p(json!({"item": item.id, "add_links": [
+                {"kind": "branch", "name": "feature", "root": "/g/2.0/gstreamer", "base": "task/props"},
+            ]})),
+            &agent(None, None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        links(&kit.item(&item.id))[1],
+        json!({"kind": "branch", "name": "feature", "root": "/g/2.0/gstreamer", "base": "task/props"})
     );
 }
 
@@ -3398,6 +3489,126 @@ async fn a_workspace_joins_the_project_its_name_belongs_to() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_workspace_pinned_to_a_project_gets_its_board_whatever_its_folder() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    // misc's folder is /u/devel: no project holds it, its board is new.
+    assert!(board_of(&kit, "w3").await.unwrap().new);
+    service
+        .project_set(
+            &p(json!({"name": "gstreamer", "pin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let board = board_of(&kit, "w3").await.unwrap();
+    assert_eq!((board.project.id.as_str(), board.new), ("gstreamer", false));
+    // The pin wins over a folder a project holds, and keeps its label.
+    let pinned = service
+        .project_set(
+            &p(json!({"name": "gstreamer", "pin_workspace": "w1"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pinned.workspaces[1].label, "tasks");
+    assert_eq!(board_of(&kit, "w1").await.unwrap().project.id, "gstreamer");
+    // Pinned elsewhere, it leaves its first project.
+    service
+        .project_set(
+            &p(json!({"name": "tasks", "pin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(board_of(&kit, "w3").await.unwrap().project.id, "tasks");
+    let gstreamer = service.read(|store| store.project("gstreamer").cloned().unwrap());
+    assert_eq!(gstreamer.workspaces.len(), 1);
+    let text = tool(&kit, "work_list", json!({"boards": true}), "Claude", None)
+        .await
+        .unwrap();
+    let misc = text["boards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|each| each["workspace_id"] == "w3")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (misc["project"].clone(), misc["pinned"].clone()),
+        (json!("tasks"), json!(true))
+    );
+    // Unpinned, its folder decides again.
+    service
+        .project_set(
+            &p(json!({"name": "tasks", "unpin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert!(board_of(&kit, "w3").await.unwrap().new);
+    let unknown = service
+        .project_set(
+            &p(json!({"name": "tasks", "pin_workspace": "desktop/w9"})),
+            &user(),
+        )
+        .await
+        .unwrap_err();
+    assert!(unknown.to_string().contains("no workspace w9"), "{unknown}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_an_empty_project_with_no_subprojects_is_deleted() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    service
+        .project_set(&p(json!({"name": "empty"})), &user())
+        .await
+        .unwrap();
+    service
+        .project_set(&p(json!({"name": "part", "parent": "empty"})), &user())
+        .await
+        .unwrap();
+    let refused = service
+        .project_set(&p(json!({"name": "empty", "delete": true})), &user())
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("subprojects (part)"),
+        "{refused}"
+    );
+    service
+        .add(&p(json!({"project": "part", "title": "Keep me"})), &user())
+        .await
+        .unwrap();
+    let refused = service
+        .project_set(&p(json!({"name": "part", "delete": true})), &user())
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("has 1 item"), "{refused}");
+    service
+        .project_set(&p(json!({"name": "part", "parent": null})), &user())
+        .await
+        .unwrap();
+    assert!(
+        service
+            .project_set(
+                &p(json!({"id": "stale", "name": "empty", "delete": true})),
+                &user()
+            )
+            .await
+            .is_err()
+    );
+    assert!(service.read(|store| store.project("empty").is_some()));
+    let deleted = service
+        .project_set(&p(json!({"name": "empty", "delete": true})), &user())
+        .await
+        .unwrap();
+    assert_eq!(deleted.id, "empty");
+    assert!(service.read(|store| store.project("empty").is_none()));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_boards_list_every_workspace_with_its_board_and_counts() {
     let kit = tasks().await;
     let service = &kit.service;
@@ -3468,6 +3679,7 @@ fn a_board_counts_its_subprojects_live_items() {
         tags: None,
         coordinator: None,
         parent: parent.map(str::to_owned),
+        workspaces: Vec::new(),
     };
     let projects = [
         project("a", None),

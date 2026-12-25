@@ -385,6 +385,7 @@ shared/work.test.ts	a card's tag adds #tag to the search once	vector:contract/ve
 shared/work.test.ts	a card's links: a chip per kind with its count, no raw ids	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a request's number as its forge writes it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	the detail's links: labels one reads, named from what the page knows	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a branch link says the branch it sits on in its stack when it names one	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a card says what the user has to do only in For you and Verify	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	answers: one line each, short, no empty nor repeated ones, 6 at most	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a project's family: itself and its subprojects at any depth	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
@@ -404,6 +405,7 @@ shared/work.test.ts	a rank between two: before the first, after the last, betwee
 shared/work.test.ts	ranks between two, spread evenly and in order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	the user's order: ranked items first by rank, never-moved ones after, the last changed first	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a feature's steps in the user's order, the never-moved ones after in the board's order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace pinned to a project: by its id, else its label, over its coordinator's project and its folder	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moves a workspace into another, across connections	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	groups nest at any depth and order their children	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moving out returns a workspace to its usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate

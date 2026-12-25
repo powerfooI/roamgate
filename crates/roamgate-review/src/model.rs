@@ -557,6 +557,15 @@ pub struct ReviewAgentStatus {
     pub extra: Map<String, Value>,
 }
 
+/// A branch's review that follows its stack: its base is the branch it
+/// sits on (roamgate_git::stack), read again as the stack moves.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ReviewStack {
+    /// The base its work link names, kept while it is a branch there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewSession {
@@ -569,6 +578,9 @@ pub struct ReviewSession {
     pub target: ReviewTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automatic_base: Option<bool>,
+    /// A branch's review that follows its stack (shared/review.ts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<ReviewStack>,
     pub gitlab: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_send: Option<bool>,

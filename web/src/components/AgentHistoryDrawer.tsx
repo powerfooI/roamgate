@@ -270,6 +270,12 @@ import { setPaneView } from "../paneView";
 import { ChatThreadsProvider } from "./ChatThreads";
 import { ChatWorkHeader, ChatWorkProvider, useChatWorkAdd } from "./ChatWork";
 import { FileLinksContext, type FileLinks } from "./ReviewNoteBody";
+import type { FileLink } from "../reviewFileLinks";
+import {
+  chatLinkRoots,
+  isFileStat,
+  openLinkFromRoots,
+} from "../workDescriptionLinks";
 import { requestFileLinkOpen } from "../fileLinkOpen";
 import { paneChatSource } from "../chatSource";
 import { LimitPauseNotice } from "./LimitPauseChip";
@@ -405,22 +411,54 @@ export function AgentHistoryDrawer({
   const chatWorkspace = workspaces.find(
     (workspace) => workspace.workspace_id === pane.workspace_id,
   );
-  const chatRoot = chatWorkspace?.worktree?.checkout_path ?? chatWorkspace?.cwd;
+  // The agent's own folder: the root of a workspace without a checkout,
+  // and a place its relative links are looked for.
+  const paneCwd = pane.foreground_cwd ?? pane.cwd;
+  const chatRoot =
+    chatWorkspace?.worktree?.checkout_path ?? chatWorkspace?.cwd ?? paneCwd;
+  const linkClient = useLiveConnectionClient();
   const fileLinks = useMemo<FileLinks | null>(() => {
     if (outerFileLinks || !activeConnectionId) return outerFileLinks;
     const connectionId = activeConnectionId;
     const workspaceId = pane.workspace_id;
+    const openHere = (link: FileLink, how: { newTab: boolean }) =>
+      requestFileLinkOpen({
+        connectionId,
+        workspaceId,
+        link,
+        newTab: how.newTab,
+      });
     return {
       ...(chatRoot ? { root: chatRoot, checkouts: [chatRoot] } : {}),
+      // A relative link from the first of the workspace's checkout, the
+      // agent's folder and the folders around them that holds the file;
+      // one none holds still opens, Files saying it is missing.
       open: (link, how) =>
-        requestFileLinkOpen({
-          connectionId,
-          workspaceId,
+        void openLinkFromRoots({
           link,
-          newTab: how.newTab,
+          viewRoot: chatRoot,
+          candidates: chatLinkRoots(chatRoot, [paneCwd]),
+          isFile: (absolute) =>
+            Promise.resolve(
+              linkClient.call(
+                "file.stat",
+                { workspace_id: workspaceId, path: absolute },
+                15_000,
+              ),
+            ).then(isFileStat, () => false),
+          open: (found) => openHere(found, how),
+        }).then((why) => {
+          if (why) openHere(link, how);
         }),
     };
-  }, [outerFileLinks, activeConnectionId, chatRoot, pane.workspace_id]);
+  }, [
+    outerFileLinks,
+    activeConnectionId,
+    chatRoot,
+    paneCwd,
+    pane.workspace_id,
+    linkClient,
+  ]);
   const connectionGeneration = useStoreSelector(
     (state) => state.connectionGeneration,
   );

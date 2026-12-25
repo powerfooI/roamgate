@@ -1,7 +1,9 @@
 import {
   Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Copy,
   CornerDownRight,
   FileDiff,
@@ -39,6 +41,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -91,6 +94,9 @@ import { WorkProjectPicker, workProjectChoices } from "./WorkProjectPicker";
 import { nextColumn, nextRow } from "../boardNavigation";
 import { roamgateLocalStorage } from "../browserStorage";
 import { requestFileLinkOpen } from "../fileLinkOpen";
+import { FileLinksContext, type FileLinks } from "./ReviewNoteBody";
+import { isFileStat, openDescriptionLink } from "../workDescriptionLinks";
+import { bridge } from "../api";
 import {
   requestReviewShown,
   useReviewSnapshots,
@@ -115,7 +121,9 @@ import {
   placeWorkSession,
   showWorkSession,
   useWorkBoard,
+  useWorkBranch,
   useWorkPlaceProject,
+  type WorkBranchLink,
   type WorkFileTarget,
   type WorkFileWorkspace,
   workAddParams,
@@ -1565,6 +1573,62 @@ export function useWorkMode({
     ? (boardItems.find((item) => item.id === detail) ??
       (watching?.id === detail && !watchSeen.current ? watching : null))
     : null;
+  // The links to files in the item's text: from the first of the
+  // workspace's checkout and the project's roots that holds the file.
+  const viewLinks = useContext(FileLinksContext);
+  const detailRoots = useMemo(
+    () => projects.find((each) => each.id === detailItem?.project)?.roots ?? [],
+    [projects, detailItem?.project],
+  );
+  const detailItemId = detailItem?.id;
+  const descriptionFileLinks = useMemo<FileLinks | null>(() => {
+    if (!viewLinks || !detailItemId) return viewLinks;
+    return {
+      ...viewLinks,
+      open: (link, how) => {
+        setFailure(null);
+        const state = store.get();
+        const workspaceId = state.workspaces.find(
+          (each) => each.focused,
+        )?.workspace_id;
+        const linkClient = bridge.connection(
+          state.activeConnectionId,
+          state.connections?.find(
+            (each) => each.id === state.activeConnectionId,
+          )?.generation ?? null,
+        );
+        void openDescriptionLink({
+          link,
+          viewRoot: viewLinks.root,
+          roots: detailRoots,
+          connectionId: state.activeConnectionId,
+          isFile: (absolute) =>
+            workspaceId
+              ? Promise.resolve(
+                  linkClient.call(
+                    "file.stat",
+                    { workspace_id: workspaceId, path: absolute },
+                    15_000,
+                  ),
+                ).then(isFileStat, () => false)
+              : Promise.resolve(false),
+          open: (found) => viewLinks.open(found, how),
+          openElsewhere: (path, line) =>
+            openWorkFileLink(detailItemId, {
+              kind: "file",
+              path,
+              ...(line !== undefined ? { line } : {}),
+            }),
+        })
+          .then((why) => {
+            if (why) setFailure(why);
+          })
+          .catch((cause) =>
+            setFailure(cause instanceof Error ? cause.message : String(cause)),
+          );
+      },
+    };
+  }, [viewLinks, detailItemId, detailRoots]);
   // The subagents owning the live items shown, and the open one's.
   const ownerSubagentItems = useMemo(() => {
     const owned = items.filter(
@@ -2283,6 +2347,14 @@ export function useWorkMode({
       showState={!!options.showState}
       {...(options.remove ? { remove: options.remove } : {})}
       {...(options.besides ? { besides: options.besides } : {})}
+      {...(workReviewBranch(item)
+        ? {
+            onReview: () => {
+              const branch = workReviewBranch(item);
+              if (branch) openLink(branch, item.id);
+            },
+          }
+        : {})}
     />
   );
   /** + Add a step of an item: the add form, the item it is part of named. */
@@ -2594,62 +2666,64 @@ export function useWorkMode({
               </span>
             </div>
           ) : null}
-          <WorkDetail
-            key={detailItem.id}
-            swipeRef={swipeRef}
-            item={detailItem}
-            project={
-              detailItem.project === scope
-                ? null
-                : projectName(detailItem.project)
-            }
-            doneWhen={workDoneWhen(
-              detailItem,
-              projects.find((each) => each.id === detailItem.project),
-            )}
-            compose={compose}
-            onCompose={setCompose}
-            onComposeDone={() => setCompose(null)}
-            onBack={closeDetail}
-            onOpenOwner={() => void openOwner(detailItem)}
-            ownerSubagent={ownerSubagents.get(detailItem.id)}
-            onLink={(link) => openLink(link, detailItem.id)}
-            linkNames={linkNames}
-            canOpenEffort={!!onOpenEffort}
-            onState={(next) =>
-              void act("update", { item: detailItem.id, state: next })
-            }
-            onDone={() => markDone(detailItem)}
-            onReopen={() => void act("reopen", { item: detailItem.id })}
-            onTags={(next) =>
-              void act("update", { item: detailItem.id, tags: next })
-            }
-            onRemove={() => {
-              if (window.confirm(`Delete "${detailItem.title}"?`)) {
-                setDetail(null);
-                void act("remove", { item: detailItem.id });
+          <FileLinksContext.Provider value={descriptionFileLinks}>
+            <WorkDetail
+              key={detailItem.id}
+              swipeRef={swipeRef}
+              item={detailItem}
+              project={
+                detailItem.project === scope
+                  ? null
+                  : projectName(detailItem.project)
               }
-            }}
-            back={back}
-            sorting={
-              watching?.id === detailItem.id
-                ? {
-                    sorter:
-                      detailItem.owner?.session ??
-                      projects.find((each) => each.id === detailItem.project)
-                        ?.coordinator?.session ??
-                      null,
-                    onAddAnother: addAnother,
-                  }
-                : null
-            }
-            onAdd={() => openAdd()}
-            relations={relationSections(detailItem)}
-            stateRef={stateRef}
-            tagsRef={tagsRef}
-            listRef={detailListRef}
-            {...(mobile ? { navSlot, headBack: true } : {})}
-          />
+              doneWhen={workDoneWhen(
+                detailItem,
+                projects.find((each) => each.id === detailItem.project),
+              )}
+              compose={compose}
+              onCompose={setCompose}
+              onComposeDone={() => setCompose(null)}
+              onBack={closeDetail}
+              onOpenOwner={() => void openOwner(detailItem)}
+              ownerSubagent={ownerSubagents.get(detailItem.id)}
+              onLink={(link) => openLink(link, detailItem.id)}
+              linkNames={linkNames}
+              canOpenEffort={!!onOpenEffort}
+              onState={(next) =>
+                void act("update", { item: detailItem.id, state: next })
+              }
+              onDone={() => markDone(detailItem)}
+              onReopen={() => void act("reopen", { item: detailItem.id })}
+              onTags={(next) =>
+                void act("update", { item: detailItem.id, tags: next })
+              }
+              onRemove={() => {
+                if (window.confirm(`Delete "${detailItem.title}"?`)) {
+                  setDetail(null);
+                  void act("remove", { item: detailItem.id });
+                }
+              }}
+              back={back}
+              sorting={
+                watching?.id === detailItem.id
+                  ? {
+                      sorter:
+                        detailItem.owner?.session ??
+                        projects.find((each) => each.id === detailItem.project)
+                          ?.coordinator?.session ??
+                        null,
+                      onAddAnother: addAnother,
+                    }
+                  : null
+              }
+              onAdd={() => openAdd()}
+              relations={relationSections(detailItem)}
+              stateRef={stateRef}
+              tagsRef={tagsRef}
+              listRef={detailListRef}
+              {...(mobile ? { navSlot, headBack: true } : {})}
+            />
+          </FileLinksContext.Provider>
         </>
       ) : (
         <>
@@ -3137,6 +3211,7 @@ function WorkCard({
   showState = false,
   remove,
   besides,
+  onReview,
 }: {
   item: WorkItem;
   /** Its project's name, when the board shows every project. */
@@ -3178,8 +3253,11 @@ function WorkCard({
   remove?: { label: string; run: () => void };
   /** The item whose section shows it: that relation goes unsaid. */
   besides?: string;
+  /** Review: its branch's own commits in Changes (it has a branch link). */
+  onReview?: () => void;
 }) {
   const live = item.state !== "done";
+  const branch = workReviewBranch(item);
   const relationsView = useWorkRelationsView();
   const blocked = workBlocked(relationsView, item);
   /** Its part and item links show as their own lines, not as chips. */
@@ -3383,6 +3461,21 @@ function WorkCard({
           )}
           {item.by === "agent" ? " (by an agent)" : ""}
         </small>
+        {branch && onReview ? (
+          <button
+            type="button"
+            className="work-card-review"
+            aria-label={`Review ${branch.name}`}
+            title={`Review the commits of ${branch.name} in Changes, against the branch it sits on`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onReview();
+            }}
+          >
+            <FileDiff size={13} aria-hidden="true" />
+            Review
+          </button>
+        ) : null}
         {live && mobile ? (
           <button
             type="button"
@@ -3400,6 +3493,114 @@ function WorkCard({
         ) : null}
       </span>
     </BoardCard>
+  );
+}
+
+/** The branch an item's Review action reviews: its first branch link. */
+export function workReviewBranch(item: Pick<WorkItem, "links">) {
+  return (
+    item.links.find((link): link is WorkBranchLink => link.kind === "branch") ??
+    null
+  );
+}
+
+/**
+ * An item's branch as it is now: the branch it sits on in its stack, how
+ * many own commits it has (read again while shown, so they follow
+ * rebases and the stack's moves), and Review, which opens them in
+ * Changes. The commits are listed only once the count is tapped, for
+ * this item while it is shown (never remembered).
+ */
+function WorkBranchCommits({
+  item,
+  link,
+  version,
+  onReview,
+}: {
+  item: string;
+  link: WorkBranchLink;
+  version: string;
+  onReview: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const read = useWorkBranch(item, link, version, open);
+  const stack = read.state === "ready" ? read.stack : null;
+  const count = stack ? stack.count : 0;
+  const summary =
+    read.state === "loading"
+      ? "Reading the branch..."
+      : read.state === "failed"
+        ? `Cannot read the branch: ${read.message}`
+        : !stack
+          ? "Not in the item's checkouts"
+          : `${count} commit${count === 1 ? "" : "s"} on ${stack.base}`;
+  const baseWhy = !stack
+    ? undefined
+    : stack.baseFrom === "link"
+      ? "The branch its link names as its base"
+      : stack.baseFrom === "stack"
+        ? "The nearest branch below it in its stack"
+        : "The repository's default branch";
+  return (
+    <section
+      className="work-branch"
+      data-work-branch={link.name}
+      aria-label={`Commits of ${link.name}`}
+    >
+      <div className="work-branch-head">
+        <GitBranch size={13} aria-hidden="true" />
+        <span className="work-branch-text">
+          <strong>{link.name}</strong>
+          {stack && count ? (
+            <button
+              type="button"
+              className="work-branch-toggle"
+              aria-expanded={open}
+              title={`${open ? "Hide" : "Show"} its commits. ${baseWhy}`}
+              onClick={() => setOpen((shown) => !shown)}
+            >
+              {open ? (
+                <ChevronDown size={12} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={12} aria-hidden="true" />
+              )}
+              <span>{summary}</span>
+            </button>
+          ) : (
+            <small title={baseWhy}>{summary}</small>
+          )}
+        </span>
+        <button
+          type="button"
+          className="primary work-branch-review"
+          title={`Review ${stack ? `${stack.base}..${link.name}` : link.name} in Changes; the review follows the branch`}
+          onClick={onReview}
+        >
+          <FileDiff size={13} aria-hidden="true" /> Review
+        </button>
+      </div>
+      {open && stack && count ? (
+        stack.commits ? (
+          <ol className="work-branch-commits">
+            {stack.commits.map((commit) => (
+              <li key={commit.sha}>
+                <code title={commit.sha}>{commit.sha.slice(0, 10)}</code>
+                <span>{commit.subject}</span>
+              </li>
+            ))}
+            {stack.more ? (
+              <li className="is-more">
+                <span>
+                  and {count - stack.commits.length} more, all in Review
+                </span>
+              </li>
+            ) : null}
+          </ol>
+        ) : (
+          <small className="work-branch-loading">Reading the commits...</small>
+        )
+      ) : null}
+    </section>
   );
 }
 
@@ -3542,7 +3743,10 @@ export async function openWorkLinkReview(
   const { openBranchReview, openCommitReview } = await import("../reviewOpen");
   const sessionId =
     link.kind === "branch"
-      ? await openBranchReview(link.name, { path: target.root })
+      ? await openBranchReview(link.name, {
+          path: target.root,
+          base: link.base,
+        })
       : await openCommitReview(link.sha, { path: target.root });
   return sessionId ? { sessionId, connectionId: activeConnectionId } : null;
 }
@@ -3780,6 +3984,10 @@ function WorkDetail({
   const links = item.links.filter(
     (link) => link.kind !== "part" && link.kind !== "item",
   );
+  /** Its branches, each with its commits as they are now and Review. */
+  const branchLinks = item.links.filter(
+    (link): link is WorkBranchLink => link.kind === "branch",
+  );
   /** A box closed: the keys go back to the detail. */
   const leave = useCallback(
     () => listRef.current?.focus({ preventScroll: true }),
@@ -3861,6 +4069,15 @@ function WorkDetail({
           />
         ) : null}
         <WorkAsk item={item} className="is-detail" />
+        {branchLinks.map((link) => (
+          <WorkBranchCommits
+            key={`${item.id}:${link.root ?? ""}:${link.name}`}
+            item={item.id}
+            link={link}
+            version={item.updatedAt}
+            onReview={() => onLink(link)}
+          />
+        ))}
         {description ? (
           <WorkDescription
             api={api}

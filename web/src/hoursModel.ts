@@ -320,22 +320,100 @@ export function canPreview(day: Day): boolean {
   );
 }
 
-/** What the submit bar says. */
+/** What the publish bar says when there is nothing to press. */
 export function submitHint(day: Day): string {
   const questions = openQuestions(day).length;
   const accepted = day.blocks.filter((b) => b.status === "accepted").length;
   const proposed = day.blocks.filter((b) => b.status === "proposed").length;
   if (questions)
-    return `${plural(questions, "question")} open: answer them, or choose "Do not log", to submit.`;
-  if (accepted === 0)
-    return proposed
-      ? "Only accepted blocks are submitted: accept them first."
-      : day.status === "submitted"
-        ? "Submitted."
-        : "Nothing to submit.";
-  return proposed
-    ? `${plural(accepted, "accepted block")} will be previewed; accept the others first to include them.`
-    : `${plural(accepted, "accepted block")} will be previewed. Nothing is written until you confirm.`;
+    return `${plural(questions, "question")} open: answer them, or choose "Do not log", to publish.`;
+  if (accepted === 0 && proposed === 0)
+    return day.status === "submitted" ? "Published." : "Nothing to publish.";
+  return "";
+}
+
+/**
+ * Whether the day can go to the tracker in one press: no open question,
+ * and blocks to send, accepted already or proposed (the press accepts them).
+ */
+export function canPublish(day: Day): boolean {
+  return (
+    openQuestions(day).length === 0 &&
+    day.blocks.some(
+      (block) => block.status === "accepted" || block.status === "proposed",
+    )
+  );
+}
+
+/** The blocks the press accepts before publishing. */
+export function proposedIds(day: Day): string[] {
+  return day.blocks
+    .filter((block) => block.status === "proposed")
+    .map((block) => block.id);
+}
+
+/**
+ * What a preview depends on: the day's blocks as the provider gave them.
+ * The publish bar previews again in the background when it changes.
+ */
+export function previewKey(day: Day): string {
+  return JSON.stringify([
+    day.date,
+    day.blocks.map((block) => [
+      block.id,
+      block.status,
+      block.start,
+      block.end,
+      block.minutes,
+      block.target?.id ?? null,
+      block.task_type ?? null,
+      block.description ?? null,
+    ]),
+  ]);
+}
+
+/** Entries already in the tracker that a preview replaces or deletes. */
+export function overwrites(preview: Preview): {
+  updates: number;
+  deletes: number;
+} {
+  let updates = 0;
+  let deletes = 0;
+  for (const change of preview.changes)
+    if (change.action === "update") updates++;
+    else if (change.action === "delete") deletes++;
+  return { updates, deletes };
+}
+
+/** "Replaces 1 entry and deletes 2 already in Olmo", or null. */
+export function overwriteLine(
+  preview: Preview,
+  tracker = "the tracker",
+): string | null {
+  const { updates, deletes } = overwrites(preview);
+  if (!updates && !deletes) return null;
+  const parts = [
+    updates ? `replaces ${entries(updates)}` : "",
+    deletes ? `deletes ${entries(deletes)}` : "",
+  ].filter(Boolean);
+  const text = `${parts.join(" and ")} already in ${tracker}`;
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
+/** "1 entry", "3 entries". */
+export function entries(count: number): string {
+  return `${count} ${count === 1 ? "entry" : "entries"}`;
+}
+
+/** Two previews would write the same entries. */
+export function sameChanges(a: Preview, b: Preview): boolean {
+  return JSON.stringify(a.changes) === JSON.stringify(b.changes);
+}
+
+/** A preview whose token is past its expiry (or within a few seconds). */
+export function previewExpired(preview: Preview, now = Date.now()): boolean {
+  const at = Date.parse(preview.expires_at);
+  return Number.isFinite(at) && at - 5_000 <= now;
 }
 
 /** "1 change", "3 changes". */

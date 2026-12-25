@@ -3,6 +3,9 @@
   min-height: 0;
   min-width: 0;
   overflow: auto;
+  /* A list scrolls down, never sideways: a too-wide card must not shift
+     the whole panel left on a phone. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -29,6 +32,10 @@
 }
 .assistant-task-row {
   display: grid;
+  /* One column no wider than the row: an implicit auto track grows to its
+     widest child's min-content (a long unwrapped name) and pushes the card
+     past the panel. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   width: 100%;
   min-width: 0;

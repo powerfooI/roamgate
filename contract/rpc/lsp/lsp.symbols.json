@@ -17,6 +17,10 @@
       "query": {
         "type": "string",
         "maxLength": 256
+      },
+      "root": {
+        "type": "string",
+        "description": "The repository the file is of, when not the workspace's checkout (a review's diff of another repository of the workspace): absolute, authorized as git.diff's root; the path is relative to it."
       }
     }
   },

@@ -137,6 +137,41 @@
       "crates/roamgate-git/src/diff.rs"
     ]
   },
+  "sh/branch-commits.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "base",
+      "count",
+      "git",
+      "head",
+      "list"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/stack.rs"
+    ]
+  },
+  "sh/branch-distance.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "bases",
+      "git",
+      "head"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/stack.rs"
+    ]
+  },
+  "sh/branch-stack.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "git",
+      "head",
+      "history"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/stack.rs"
+    ]
+  },
   "sh/capped-diff.sh": {
     "kind": "POSIX shell run on a host, a template when it has tags",
     "tags": [

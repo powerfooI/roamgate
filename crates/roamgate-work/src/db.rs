@@ -126,6 +126,15 @@ impl WorkDb {
         transaction.commit().map_err(failed)
     }
 
+    pub fn delete_project(&self, id: &str) -> Result<(), WorkError> {
+        self.db
+            .conn
+            .prepare_cached("DELETE FROM projects WHERE id = ?")
+            .and_then(|mut statement| statement.execute(params![id]))
+            .map(drop)
+            .map_err(failed)
+    }
+
     pub fn delete_item(&self, id: &str) -> Result<(), WorkError> {
         self.db
             .conn

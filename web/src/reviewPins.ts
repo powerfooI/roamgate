@@ -50,6 +50,69 @@ export function livePins(
   return live;
 }
 
+/** A review whose threads are discussed in its own home, never Changes. */
+function homedElsewhere(snapshot: ReviewHead): boolean {
+  const { kind } = snapshot.session.target;
+  return (
+    kind === "chat" ||
+    kind === "effort" ||
+    kind === "work" ||
+    kind === "rendered"
+  );
+}
+
+/**
+ * When a pin was set, as `pinTimes` keeps it (`{ [key]: "id\nISO time" }`):
+ * only for that same review, else undefined (a pin from before the times).
+ */
+export function pinTime(
+  pinTimes: Record<string, string>,
+  key: string,
+  sessionId: string,
+): string | undefined {
+  const value = pinTimes[key];
+  if (typeof value !== "string") return undefined;
+  const end = value.indexOf("\n");
+  return end >= 0 && value.slice(0, end) === sessionId
+    ? value.slice(end + 1)
+    : undefined;
+}
+
+/** The `pinTimes` value of a review pinned at `at`. */
+export function pinTimeValue(sessionId: string, at: string): string {
+  return `${sessionId}\n${at}`;
+}
+
+/**
+ * The review a workspace's toggle shows for its pin: the pinned one, unless
+ * another review of that workspace's code was active since (a thread, a
+ * comment, an agent opening it, its code moving: its `updatedAt`) both the
+ * pinned review's own activity and the pin itself (`pinnedAt`, a review the
+ * user chose, which wins until something newer happens). Then the latest
+ * active one. Null without a pin that holds.
+ */
+export function followedPin(
+  key: string,
+  pinned: string | undefined,
+  pinnedAt: string | undefined,
+  sessions: ReadonlyMap<string, ReviewHead>,
+): string | null {
+  if (!pinned) return null;
+  const snapshot = sessions.get(pinned);
+  if (!snapshot || !pinHolds(key, snapshot)) return null;
+  let since = snapshot.session.updatedAt;
+  if (pinnedAt && pinnedAt > since) since = pinnedAt;
+  let latest: ReviewHead | undefined;
+  for (const each of sessions.values()) {
+    const { connectionId, workspaceId, updatedAt } = each.session;
+    if (!workspaceId || key !== reviewPinKey(connectionId, workspaceId))
+      continue;
+    if (homedElsewhere(each) || updatedAt <= since) continue;
+    if (!latest || updatedAt > latest.session.updatedAt) latest = each;
+  }
+  return latest ? latest.session.id : pinned;
+}
+
 /**
  * A review remembered by workspace in this browser (the pins, Option+R's
  * last one): `{ [reviewPinKey]: sessionId }`, empty when unreadable.

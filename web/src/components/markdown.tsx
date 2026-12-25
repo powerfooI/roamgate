@@ -28,6 +28,7 @@ import {
   slotColumns,
   sourceStopElements,
 } from "../markdownRender";
+import type { FileLinkScope } from "../reviewFileLinks";
 import "./markdown.css";
 
 export * from "../markdownRender";
@@ -46,6 +47,8 @@ export function MarkdownPreview({
   htmlBlock,
   htmlDocument = false,
   lead,
+  fileLinks,
+  onFileLinkClick,
 }: {
   text: string;
   className?: string;
@@ -77,6 +80,13 @@ export function MarkdownPreview({
    * block is, rather than a box of its own above it.
    */
   lead?: ReactNode;
+  /**
+   * Its links to files (and plain `path:line` references) as file links,
+   * relative paths in the scope's root (a chat's: the workspace's).
+   */
+  fileLinks?: FileLinkScope;
+  /** A click in it: true when it opened a file link (the click is done). */
+  onFileLinkClick?: (event: React.MouseEvent<HTMLElement>) => boolean;
 }) {
   // SVG markup alone is drawn as an ```svg block.
   const source = useMemo(() => diagramMarkdown(text), [text]);
@@ -92,8 +102,10 @@ export function MarkdownPreview({
         sourceBlocks,
         htmlFrames,
         htmlDocument,
+        ...(fileLinks ? { fileLinks } : {}),
       }),
     [
+      fileLinks,
       htmlDocument,
       htmlFrames,
       source,
@@ -218,6 +230,7 @@ export function MarkdownPreview({
   }, [html, htmlFrames, source]);
 
   const openLink = (event: React.MouseEvent<HTMLElement>) => {
+    if (onFileLinkClick?.(event)) return;
     const target =
       event.target instanceof Element ? event.target.closest("a") : null;
     if (!target || !event.currentTarget.contains(target)) return;

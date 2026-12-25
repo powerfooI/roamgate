@@ -1,8 +1,9 @@
 /*
  * The file viewer's language servers (the server's `lsp.*` RPCs): go to
  * definition, references, hover and workspace symbols for a file of a
- * workspace's checkout, and the server's indexing state. Pure helpers and
- * the calls; useFileLsp wires them to the viewer.
+ * workspace's checkout (or of another repository of the workspace a
+ * review shows), and the server's indexing state. Pure helpers and the
+ * calls; useFileLsp wires them to the viewer and to the review's diff.
  */
 
 /** A place a server answered, as the viewer opens it. */
@@ -52,10 +53,38 @@ export type LspStatus = {
   via?: "lspmux" | "direct";
   progress?: LspProgress[];
   reason?: string;
+  /** The checkout's HEAD commit, when asked for (`head`). */
+  head?: string;
 };
 
-/** A position in a file, zero-based, UTF-16 columns. */
-export type LspPosition = { line: number; character: number };
+/**
+ * A position in a file, zero-based, UTF-16 columns. `text`: the line as
+ * the caller shows it (a review's diff); the server answers only where its
+ * file has that text at that line.
+ */
+export type LspPosition = { line: number; character: number; text?: string };
+
+/**
+ * The file a call is about: a workspace's, its path relative to the
+ * checkout, or to `root` when it is another repository of the workspace.
+ */
+export type LspFile = { workspaceId: string; path: string; root?: string };
+
+/** The server's answer for a place of a review it has another text at. */
+export const NOT_KNOWN_MESSAGE = "not known to the language server";
+
+/** Whether an error is the server saying the place is not its file's. */
+export function isNotKnown(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(NOT_KNOWN_MESSAGE);
+}
+
+function fileParams(file: LspFile) {
+  return {
+    workspace_id: file.workspaceId,
+    path: file.path,
+    ...(file.root ? { root: file.root } : {}),
+  };
+}
 
 type Caller = {
   call: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -103,14 +132,14 @@ export function hasLanguageServer(path: string): boolean {
 
 export function lspStatus(
   client: Caller,
-  workspaceId: string,
-  path: string,
+  file: LspFile,
   start: boolean,
+  head = false,
 ): Promise<LspStatus> {
   return client.call("lsp.status", {
-    workspace_id: workspaceId,
-    path,
+    ...fileParams(file),
     ...(start ? { start } : {}),
+    ...(head ? { head } : {}),
   }) as Promise<LspStatus>;
 }
 
@@ -119,14 +148,12 @@ export type DefinitionKind =
 
 export async function lspDefinition(
   client: Caller,
-  workspaceId: string,
-  path: string,
+  file: LspFile,
   at: LspPosition,
   kind: DefinitionKind = "definition",
 ): Promise<LspLocation[]> {
   const answer = (await client.call("lsp.definition", {
-    workspace_id: workspaceId,
-    path,
+    ...fileParams(file),
     ...at,
     ...(kind !== "definition" ? { kind } : {}),
   })) as { locations?: LspLocation[] };
@@ -135,13 +162,11 @@ export async function lspDefinition(
 
 export async function lspReferences(
   client: Caller,
-  workspaceId: string,
-  path: string,
+  file: LspFile,
   at: LspPosition,
 ): Promise<LspLocation[]> {
   const answer = (await client.call("lsp.references", {
-    workspace_id: workspaceId,
-    path,
+    ...fileParams(file),
     ...at,
   })) as { locations?: LspLocation[] };
   return answer.locations ?? [];
@@ -149,13 +174,11 @@ export async function lspReferences(
 
 export async function lspHover(
   client: Caller,
-  workspaceId: string,
-  path: string,
+  file: LspFile,
   at: LspPosition,
 ): Promise<LspHover | null> {
   const answer = (await client.call("lsp.hover", {
-    workspace_id: workspaceId,
-    path,
+    ...fileParams(file),
     ...at,
   })) as { hover?: LspHover | null };
   return answer.hover ?? null;
@@ -163,13 +186,11 @@ export async function lspHover(
 
 export async function lspSymbols(
   client: Caller,
-  workspaceId: string,
-  path: string,
+  file: LspFile,
   query: string,
 ): Promise<LspSymbol[]> {
   const answer = (await client.call("lsp.symbols", {
-    workspace_id: workspaceId,
-    path,
+    ...fileParams(file),
     query,
   })) as { symbols?: LspSymbol[] };
   return answer.symbols ?? [];

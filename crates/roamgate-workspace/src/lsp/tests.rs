@@ -244,6 +244,135 @@ async fn files_outside_the_checkout_or_without_a_server_are_refused() {
     assert!(spawner.spawned.lock().unwrap().is_empty());
 }
 
+/// A Git repository with the checkout's Rust files, committed.
+fn repository(parent: &Path, name: &str) -> String {
+    let root = parent.join(name);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("Cargo.toml"), "[package]\nname = \"other\"\n").unwrap();
+    fs::write(
+        root.join("src/main.rs"),
+        "fn main() {\n    other::hi();\n}\n",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        String::from_utf8(ran.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "init"]);
+    git(&["rev-parse", "HEAD"])
+}
+
+#[tokio::test]
+async fn a_review_asks_in_its_repository_and_only_where_its_line_is_the_files() {
+    let dir = checkout();
+    let root = dir.path().to_str().unwrap().to_owned();
+    // Apart from the checkout: only the pane's directory relates it.
+    let apart = tempfile::Builder::new()
+        .prefix("lsp-review")
+        .tempdir_in(roamgate_base::paths::realpath(&std::env::temp_dir()).unwrap())
+        .unwrap();
+    let other = apart.path().join("other").to_str().unwrap().to_owned();
+    let head = repository(apart.path(), "other");
+    let stranger = apart.path().join("stranger").to_str().unwrap().to_owned();
+    repository(apart.path(), "stranger");
+    let spawner = Arc::new(FakeSpawner::default());
+    // The review's repository is trusted on its own, as the checkout is.
+    let env: std::collections::HashMap<String, String> = [
+        (LSP_PATH_ENV.to_owned(), format!("{root}/bin")),
+        ("PATH".to_owned(), String::new()),
+        (
+            LSP_TRUSTED_CHECKOUTS_ENV.to_owned(),
+            format!("{root}:{other}:{stranger}"),
+        ),
+    ]
+    .into();
+    let home = format!("{root}/home");
+    let files = Files::new()
+        .with_lsp(Relay::new(spawner.clone(), IDLE_TIMEOUT))
+        .with_env(Arc::new(env))
+        .with_local_home(move || home.clone());
+    let (cwd, pane) = (root.clone(), other.clone());
+    let (conn, _) = connection(None, Loopback::new(), move |method, _| match method {
+        "workspace.get" => Ok(json!({ "workspace": { "cwd": cwd } })),
+        "pane.list" => {
+            Ok(json!({ "panes": [{ "pane_id": "p1", "workspace_id": "w1", "cwd": pane }] }))
+        }
+        other => Err(format!("unexpected {other}")),
+    });
+
+    // The repository a pane of the workspace is in: its own server, the
+    // line shown checked against its file.
+    let at = |text: &str| {
+        json!({
+            "workspace_id": "w1", "root": other, "path": "src/main.rs",
+            "line": 1, "character": 6, "text": text,
+        })
+    };
+    let found = call(&files, &conn, "lsp.definition", at("    other::hi();"))
+        .await
+        .unwrap();
+    assert_eq!(found["locations"][0]["path"], "src/lib.rs");
+    assert_eq!(spawner.spawned.lock().unwrap()[0].root, other);
+    let hover = call(&files, &conn, "lsp.hover", at("    other::hi();"))
+        .await
+        .unwrap();
+    assert_eq!(hover["hover"]["kind"], "markdown");
+    // Another text at that line: not asked.
+    for method in ["lsp.definition", "lsp.references", "lsp.hover"] {
+        let differs = call(&files, &conn, method, at("    other::bye();"))
+            .await
+            .unwrap_err();
+        assert_eq!(differs.message, NOT_KNOWN, "{method}");
+    }
+    // Past the file's end: not known either.
+    let mut past = at("x");
+    past["line"] = json!(40);
+    assert_eq!(
+        call(&files, &conn, "lsp.hover", past)
+            .await
+            .unwrap_err()
+            .message,
+        NOT_KNOWN
+    );
+
+    // The checkout's HEAD, when asked.
+    let status = call(
+        &files,
+        &conn,
+        "lsp.status",
+        json!({ "workspace_id": "w1", "root": other, "path": "src/main.rs", "head": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status["head"], head);
+    assert_eq!(status["root"], "");
+
+    // A repository of no pane of the workspace is refused.
+    let refused = call(
+        &files,
+        &conn,
+        "lsp.status",
+        json!({ "workspace_id": "w1", "root": stranger, "path": "src/main.rs" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused
+            .message
+            .contains("not a repository of this workspace"),
+        "{}",
+        refused.message
+    );
+}
+
 #[tokio::test]
 async fn an_idle_server_is_stopped() {
     let dir = checkout();
