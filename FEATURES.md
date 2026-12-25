@@ -3257,7 +3257,9 @@ search the same way. See
   Olmo** sends them; with proposed blocks left it reads **Accept N blocks and
   publish** and accepts them first. Entries that would replace or delete ones
   already in the tracker are said on the bar, and the button then reads
-  **Publish and replace**. If the entries changed since they were shown,
+  **Publish and replace**. If accepting proposals reveals a replacement or
+  deletion, review it and press **Publish and replace** to confirm.
+  If the entries changed since they were shown,
   nothing is sent and the bar says so. Success and failures show in place.
   The full view works on a phone.
   `roamgate activity` prints the same totals in a terminal

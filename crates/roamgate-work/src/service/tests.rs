@@ -3590,6 +3590,16 @@ async fn only_an_empty_project_with_no_subprojects_is_deleted() {
         .project_set(&p(json!({"name": "part", "parent": null})), &user())
         .await
         .unwrap();
+    assert!(
+        service
+            .project_set(
+                &p(json!({"id": "stale", "name": "empty", "delete": true})),
+                &user()
+            )
+            .await
+            .is_err()
+    );
+    assert!(service.read(|store| store.project("empty").is_some()));
     let deleted = service
         .project_set(&p(json!({"name": "empty", "delete": true})), &user())
         .await

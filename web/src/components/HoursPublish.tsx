@@ -60,13 +60,14 @@ export function HoursPublish({
   const [previewing, setPreviewing] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const request = useRef(0);
+  const submitted = useRef<Preview | null>(null);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     setOutcome(null);
   }, [date]);
@@ -115,7 +116,12 @@ export function HoursPublish({
       if (proposed.length) {
         const next = await acceptAll(proposed);
         if (!alive.current) return;
-        if (!next || proposedIds(next).length) {
+        if (
+          !next ||
+          next.date !== date ||
+          !canPublish(next) ||
+          proposedIds(next).length
+        ) {
           setOutcome({
             kind: "failed",
             message:
@@ -126,7 +132,11 @@ export function HoursPublish({
         shown = null;
         current = null;
       }
-      if (!current || previewExpired(current)) {
+      if (
+        !current ||
+        current === submitted.current ||
+        previewExpired(current)
+      ) {
         current = await fetchPreview();
         if (!alive.current) return;
         if (!current) {
@@ -136,7 +146,12 @@ export function HoursPublish({
           });
           return;
         }
-        if (shown && !sameChanges(shown, current)) {
+        // Accepting proposals only confirms additions. Let the user see
+        // any replacements or deletions before submitting them.
+        if (
+          (proposed.length && overwriteLine(current)) ||
+          (shown && !sameChanges(shown, current))
+        ) {
           setOutcome({ kind: "moved" });
           return;
         }
@@ -145,6 +160,8 @@ export function HoursPublish({
         setOutcome({ kind: "done", result: { results: [] }, error: null });
         return;
       }
+      // A submit consumes the token even when the provider rejects it.
+      submitted.current = current;
       const result = await timeReport<SubmitResult>("submit", {
         date,
         confirm_token: current.confirm_token,
@@ -174,7 +191,8 @@ export function HoursPublish({
   const overwrite = preview ? overwriteLine(preview, tracker) : null;
   const worked = preview ? previewWorkedMinutes(preview.changes, day) : null;
   const publishing = outcome?.kind === "publishing";
-  const ready = canPublish(day) && !busy && !publishing && !day.refreshing;
+  const ready =
+    canPublish(day) && !busy && !publishing && !previewing && !day.refreshing;
   const hint = submitHint(day);
   const label = publishing
     ? "Publishing..."

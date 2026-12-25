@@ -177,7 +177,7 @@ if (
   }));
 
   const { HoursView } = await import("./HoursView");
-  const { act } = await import("react");
+  const { act, StrictMode } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const settle = async () => {
     for (let i = 0; i < 6; i++)
@@ -186,14 +186,15 @@ if (
       });
   };
   /** Mounts the day; `open` opens every project line and the timeline. */
-  const mount = async ({ open = true } = {}) => {
+  const mount = async ({ open = true, strict = false } = {}) => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => {
-      root.render(
-        <HoursView date="2026-11-03" onDate={() => {}} workspaces={[]} />,
+      const view = (
+        <HoursView date="2026-11-03" onDate={() => {}} workspaces={[]} />
       );
+      root.render(strict ? <StrictMode>{view}</StrictMode> : view);
     });
     await settle();
     if (open)
@@ -605,6 +606,37 @@ if (
     await unmount();
   });
 
+  test("the day and preview still load after StrictMode replays effects", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    const { container, unmount } = await mount({ strict: true, open: false });
+    expect(button(container, "Publish 1 entry to Olmo")).toBeDefined();
+    await unmount();
+  });
+
+  test("accepting a proposal cannot silently delete a tracker entry", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    answers["submit-preview"] = () => ({
+      changes: [
+        { action: "delete", existing_id: "e1", summary: "Remove old entry" },
+      ],
+      total_minutes: 0,
+      confirm_token: "tok-delete",
+      expires_at: "2999-01-01T00:00:00Z",
+    });
+    const { container, unmount } = await mount();
+    await click(button(container, "Accept 1 block and publish"));
+    expect(submits()).toHaveLength(0);
+    expect(text(container.querySelector(".hours-overwrite"))).toContain(
+      "Deletes 1 entry",
+    );
+    await click(button(container, "Publish and replace in Olmo"));
+    expect(submits()).toHaveLength(1);
+    await unmount();
+  });
+
   test("entries already in the tracker are replaced only by a button that says so", async () => {
     reset();
     (day.blocks as { status: string }[])[1]!.status = "skipped";
@@ -666,6 +698,31 @@ if (
       "The entries changed since they were shown",
     );
     expect(text(publishBar(container))).toContain("moved");
+    await unmount();
+  });
+
+  test("a retry uses a fresh preview even when the failed token has not expired", async () => {
+    reset();
+    (day.blocks as { status: string }[])[1]!.status = "skipped";
+    (day.blocks as { status: string }[])[0]!.status = "accepted";
+    let serial = 0;
+    answers["submit-preview"] = () => ({
+      changes: [
+        { action: "create", block_id: "b1", entry: {}, summary: "New entry" },
+      ],
+      total_minutes: 60,
+      confirm_token: `retry-${++serial}`,
+      expires_at: "2999-01-01T00:00:00Z",
+    });
+    failures.submit = { error: "Try again", code: "upstream" };
+    const { container, unmount } = await mount();
+    await click(button(container, "Publish 1 entry to Olmo"));
+    delete failures.submit;
+    await click(button(container, "Publish 1 entry to Olmo"));
+    expect(submits().map((call) => call.params.confirm_token)).toEqual([
+      "retry-1",
+      "retry-2",
+    ]);
     await unmount();
   });
 

@@ -130,15 +130,15 @@ export function HoursView({
   /** The day shown, to tell a check's newer day from the same one. */
   const shown = useRef<Day | null>(null);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
       if (poll.current !== null) window.clearTimeout(poll.current);
       if (updatedTimer.current !== null)
         window.clearTimeout(updatedTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const loadSummaries = useCallback(() => {
     const range = recentRange(date > today() ? date : today());
@@ -278,11 +278,12 @@ export function HoursView({
       else setError(failed);
     }
     setBusy(null);
+    return failed ? null : next;
   };
 
   /** Accepts blocks one by one, then says which acceptances did not hold. */
   const acceptBlocks = (key: string, ids: readonly string[]) =>
-    void operate(
+    operate(
       key,
       async () => {
         for (const id of ids)
@@ -294,25 +295,7 @@ export function HoursView({
           ? `The provider did not keep ${lost === 1 ? "one acceptance" : `${lost} acceptances`}: those blocks are still to review.`
           : null;
       },
-    );
-
-  /** The publish bar's press: accepts the proposed blocks first. */
-  const acceptForPublish = async (ids: readonly string[]) => {
-    await operate(
-      "publish",
-      async () => {
-        for (const id of ids)
-          await timeReport("block-accept", { date, block: id });
-      },
-      (next) => {
-        const lost = ids.filter((id) => acceptanceLost(id, next)).length;
-        return lost
-          ? `The provider did not keep ${lost === 1 ? "one acceptance" : `${lost} acceptances`}: those blocks are still to review.`
-          : null;
-      },
-    );
-    return shown.current;
-  };
+    ).then((next) => next ?? null);
 
   const questions = day ? openQuestions(day) : [];
   const questionMinutes = questions.reduce((sum, b) => sum + b.minutes, 0);
@@ -417,8 +400,8 @@ export function HoursView({
               blockErrors={blockErrors}
               expanded={expanded}
               onToggle={toggleLine}
-              onAcceptAll={(ids) => acceptBlocks("all", ids)}
-              onAcceptLine={(key, ids) => acceptBlocks(`line:${key}`, ids)}
+              onAcceptAll={(ids) => void acceptBlocks("all", ids)}
+              onAcceptLine={(key, ids) => void acceptBlocks(`line:${key}`, ids)}
               renderBlock={(block, lineBusy) =>
                 block.status === "needs_input" ? (
                   <QuestionCard
@@ -494,10 +477,11 @@ export function HoursView({
               ) : null}
             </section>
             <HoursPublish
+              key={date}
               date={date}
               day={day}
               busy={busy !== null}
-              acceptAll={acceptForPublish}
+              acceptAll={(ids) => acceptBlocks("publish", ids)}
               onPublished={() => void load()}
             />
           </>

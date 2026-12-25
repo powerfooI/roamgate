@@ -1166,6 +1166,9 @@ impl WorkService {
         if name.is_empty() {
             return Err(WorkError::invalid("name is required"));
         }
+        if params.get("delete") == Some(&Value::Bool(true)) {
+            return self.project_delete(str_param(params, "id"), &name, meta);
+        }
         let existing = self.read(|store| {
             str_param(params, "id")
                 .and_then(|id| store.project(id))
@@ -1173,9 +1176,6 @@ impl WorkService {
                 .cloned()
         });
         let default_connection = self.deps().default_connection().await;
-        if params.get("delete") == Some(&Value::Bool(true)) {
-            return self.project_delete(existing, &name, meta);
-        }
         let roots = match params.get("roots") {
             Some(Value::Array(roots)) => {
                 let mut out = Vec::new();
@@ -1387,52 +1387,62 @@ impl WorkService {
     /// no subprojects; moving them out first is the caller's job.
     fn project_delete(
         &self,
-        existing: Option<WorkProject>,
+        id: Option<&str>,
         name: &str,
         meta: &WorkMeta,
     ) -> WorkResult<WorkProject> {
-        let Some(project) = existing else {
-            return Err(WorkError::not_found(format!(
-                "no project {}",
-                slice_utf16(name, 40)
-            )));
-        };
-        let (items, subprojects) = self.read(|store| {
-            (
-                store
-                    .items()
-                    .iter()
-                    .filter(|item| item.project == project.id)
-                    .count(),
-                store
-                    .projects()
-                    .iter()
-                    .filter(|each| each.parent.as_deref() == Some(project.id.as_str()))
-                    .map(|each| each.name.clone())
-                    .collect::<Vec<_>>(),
-            )
-        });
-        if items > 0 {
-            return Err(WorkError::with(
-                format!(
-                    "{} has {items} item{}: move them to another project first (work_update project)",
-                    project.name,
-                    if items == 1 { "" } else { "s" }
-                ),
-                "conflict",
-            ));
-        }
-        if !subprojects.is_empty() {
-            return Err(WorkError::with(
-                format!(
-                    "{} has subprojects ({}): give them another parent first",
-                    project.name,
-                    subprojects.join(", ")
-                ),
-                "conflict",
-            ));
-        }
-        self.write(|store| store.remove_project(&project.id))?;
+        // Select, check and remove under the same lock. A stale id must
+        // never fall back to another project that now uses the name.
+        let project = self.write(|store| {
+            let Some(project) = store
+                .projects()
+                .iter()
+                .find(|p| match id {
+                    Some(id) => p.id == id && p.name == name,
+                    None => p.name == name || p.id == name,
+                })
+                .cloned()
+            else {
+                return Err(WorkError::not_found(format!(
+                    "no project {}",
+                    slice_utf16(name, 40)
+                )));
+            };
+            let items = store
+                .items()
+                .iter()
+                .filter(|item| item.project == project.id)
+                .count();
+            let subprojects = store
+                .projects()
+                .iter()
+                .filter(|each| each.parent.as_deref() == Some(project.id.as_str()))
+                .map(|each| each.name.clone())
+                .collect::<Vec<_>>();
+            if items > 0 {
+                return Err(WorkError::with(
+                    format!(
+                        "{} has {items} item{}: move them to another project first \
+                         (work_update project)",
+                        project.name,
+                        if items == 1 { "" } else { "s" }
+                    ),
+                    "conflict",
+                ));
+            }
+            if !subprojects.is_empty() {
+                return Err(WorkError::with(
+                    format!(
+                        "{} has subprojects ({}): give them another parent first",
+                        project.name,
+                        subprojects.join(", ")
+                    ),
+                    "conflict",
+                ));
+            }
+            store.remove_project(&project.id)?;
+            Ok(project)
+        })?;
         self.push(WorkPush {
             changed: vec!["projects"],
             item: None,
