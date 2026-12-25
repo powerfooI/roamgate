@@ -86,6 +86,7 @@ impl TerminalDriver for MakiTerminalDriver {
         TerminalReadiness {
             background: None,
             background_known: true,
+            agents_listed: 0,
             refusal,
         }
     }

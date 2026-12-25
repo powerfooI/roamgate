@@ -29,6 +29,11 @@ export type AgentTask = {
   runId?: string;
   exitCode?: number;
   summary?: string;
+  /**
+   * A subagent whose spawn failed (an unknown agent type, a refused
+   * call): the prompt it was given, since it has no conversation to read.
+   */
+  prompt?: string;
   startedAt?: string;
   /**
    * A subagent sent a message after it had finished: Claude Code resumes

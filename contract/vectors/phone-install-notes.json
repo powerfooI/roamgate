@@ -1,0 +1,88 @@
+{
+  "description": "What is new in a phone install, for the phone's notification: an agent's notes cleaned, the commit an APK's file name may name, and the notes of the commits since the previous install. Read by cargo test in crates/roamgate-phone/src/notes.rs (phone_install_notes_vectors).",
+  "modules": { "notes": "crates/roamgate-phone/src/notes.rs" },
+  "cases": [
+    {
+      "name": "keeps an agent's lines, trimmed, without blank ones",
+      "group": ["install notes", "given"],
+      "calls": [
+        {
+          "fn": "notes.clean_notes",
+          "args": ["  Faster start\r\n\r\nNew   settings page \n"],
+          "result": "Faster start\nNew settings page"
+        },
+        {
+          "fn": "notes.clean_notes",
+          "args": ["Tabs\tgone\u0007 here"],
+          "result": "Tabs gone here"
+        },
+        { "fn": "notes.clean_notes", "args": [" \n\n "], "result": null }
+      ]
+    },
+    {
+      "name": "clips notes at 500 characters",
+      "group": ["install notes", "given"],
+      "calls": [
+        {
+          "fn": "notes.clean_notes",
+          "args": [{ "$text": [["a", 600]] }],
+          "result": { "$text": [["a", 500]] }
+        }
+      ]
+    },
+    {
+      "name": "finds the commits an APK's file name may name",
+      "group": ["install notes", "commit"],
+      "calls": [
+        {
+          "fn": "notes.commit_candidates",
+          "args": ["gym-783fbfc.apk"],
+          "result": ["783fbfc"]
+        },
+        {
+          "fn": "notes.commit_candidates",
+          "args": ["/build/out/app-v1.2-3-g0a1B2c3d.apk"],
+          "result": ["0a1b2c3d"]
+        },
+        {
+          "fn": "notes.commit_candidates",
+          "args": ["app-debug.apk"],
+          "result": []
+        },
+        {
+          "fn": "notes.commit_candidates",
+          "args": ["app-20261223-1234567.apk"],
+          "result": []
+        },
+        {
+          "fn": "notes.commit_candidates",
+          "args": ["app-abc.apk"],
+          "result": []
+        }
+      ]
+    },
+    {
+      "name": "names the four newest commits and counts the others",
+      "group": ["install notes", "derived"],
+      "calls": [
+        {
+          "fn": "notes.derived_notes",
+          "args": [["Fix the score", "Add a timer"]],
+          "result": "Fix the score\nAdd a timer"
+        },
+        {
+          "fn": "notes.derived_notes",
+          "args": [["Six", "Five", "Four", "Three", "Two", "One"]],
+          "result": "Six\nFive\nFour\nThree\nand 2 more"
+        },
+        { "fn": "notes.derived_notes", "args": [[]], "result": null },
+        { "fn": "notes.derived_notes", "args": [["  "]], "result": null }
+      ]
+    },
+    {
+      "name": "a first install says so",
+      "group": ["install notes"],
+      "calls": [{ "value": "notes.FIRST_INSTALL", "result": "First install" }]
+    }
+  ]
+}

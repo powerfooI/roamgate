@@ -1,0 +1,179 @@
+name: an install's notification lists what is new, from the agent's notes or the commits since the last install
+family: phone
+description: >
+  phone_run install takes notes (an agent's few lines, cleaned), else
+  derives them: "First install" the first time a package goes on a
+  device, then the subjects of the commits between the device's last done
+  install of the package and this APK's commit (named by its file name,
+  app-08ab2f5.apk, or by commit), four of them and "and N more"; none
+  when the commit cannot be told. The install job's phone_job event
+  carries them as notes, the agent's answer shows them with the commit,
+  and phone/state.json keeps the last install of each package.
+steps:
+  - login: {}
+  - write:
+      path: app.apk
+      base64: "UEsDBAoAAAAAAAAAIQB2b3/R6AQAAOgEAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbAMACADoBAAAAQAcAEgCAAASAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAaAAAANAAAAFIAAABeAAAAcgAAAHwAAACeAAAAsAAAAMQAAADeAAAA8gAAAAgBAAAmAQAARAEAAFQBAACMAQAAoAEAAAsAdgBlAHIAcwBpAG8AbgBDAG8AZABlAAAACwB2AGUAcgBzAGkAbwBuAE4AYQBtAGUAAAANAG0AaQBuAFMAZABrAFYAZQByAHMAaQBvAG4AAAAEAG4AYQBtAGUAAAAIAG0AYQBuAGkAZgBlAHMAdAAAAAMAMQAuADIAAAAPAG4AZQB0AC4AZQB4AGEAbQBwAGwAZQAuAGEAcABwAAAABwBwAGEAYwBrAGEAZwBlAAAACAB1AHMAZQBzAC0AcwBkAGsAAAALAGEAcABwAGwAaQBjAGEAdABpAG8AbgAAAAgAYQBjAHQAaQB2AGkAdAB5AAAACQAuAFMAZQB0AHQAaQBuAGcAcwAAAA0ALgBNAGEAaQBuAEEAYwB0AGkAdgBpAHQAeQAAAA0AaQBuAHQAZQBuAHQALQBmAGkAbAB0AGUAcgAAAAYAYQBjAHQAaQBvAG4AAAAaAGEAbgBkAHIAbwBpAGQALgBpAG4AdABlAG4AdAAuAGEAYwB0AGkAbwBuAC4ATQBBAEkATgAAAAgAYwBhAHQAZQBnAG8AcgB5AAAAIABhAG4AZAByAG8AaQBkAC4AaQBuAHQAZQBuAHQALgBjAGEAdABlAGcAbwByAHkALgBMAEEAVQBOAEMASABFAFIAAACAAQgAGAAAABsCAQEcAgEBDAIBAQMAAQECARAAYAAAAAEAAAD//////////wQAAAAUABQAAwAAAAAAAAD/////AAAAAP////8IAAAQDAAAAP////8BAAAABQAAAAgAAAMFAAAA/////wcAAAAGAAAACAAAAwYAAAACARAAOAAAAAEAAAD//////////wgAAAAUABQAAQAAAAAAAAD/////AgAAAP////8IAAAQGgAAAAMBEAAYAAAAAQAAAP//////////CAAAAAIBEAAkAAAAAQAAAP//////////CQAAABQAFAAAAAAAAAAAAAIBEAA4AAAAAQAAAP//////////CgAAABQAFAABAAAAAAAAAP////8DAAAACwAAAAgAAAMLAAAAAwEQABgAAAABAAAA//////////8KAAAAAgEQADgAAAABAAAA//////////8KAAAAFAAUAAEAAAAAAAAA/////wMAAAAMAAAACAAAAwwAAAACARAAJAAAAAEAAAD//////////w0AAAAUABQAAAAAAAAAAAACARAAOAAAAAEAAAD//////////w4AAAAUABQAAQAAAAAAAAD/////AwAAAA8AAAAIAAADDwAAAAMBEAAYAAAAAQAAAP//////////DgAAAAIBEAA4AAAAAQAAAP//////////EAAAABQAFAABAAAAAAAAAP////8DAAAAEQAAAAgAAAMRAAAAAwEQABgAAAABAAAA//////////8QAAAAAwEQABgAAAABAAAA//////////8NAAAAAwEQABgAAAABAAAA//////////8KAAAAAwEQABgAAAABAAAA//////////8JAAAAAwEQABgAAAABAAAA//////////8EAAAAUEsBAgoDCgAAAAAAAAAhAHZvf9HoBAAA6AQAABMAAAAAAAAAAAAAAKSBAAAAAEFuZHJvaWRNYW5pZmVzdC54bWxQSwUGAAAAAAEAAQBBAAAAGQUAAAAA"
+  - sh: |
+      export GIT_AUTHOR_NAME=Parity GIT_AUTHOR_EMAIL=parity@example.com GIT_COMMITTER_NAME=Parity GIT_COMMITTER_EMAIL=parity@example.com GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      cd "$HOME" && git init -q -b main repo && cd repo
+      git commit -q --allow-empty -m "Start the app"
+      for n in one two three four five six; do git commit -q --allow-empty -m "Add $n"; done
+      test "$(git rev-parse HEAD~6 HEAD | tr '\n' ' ')" = "f415a32925631416388fc51f478d4ccf8b79bef0 08ab2f5ff1e3cb4f42fcbabf5b9a1be72802844f "
+      cp "$HOME/app.apk" app-f415a32.apk && cp "$HOME/app.apk" app-08ab2f5.apk
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  # The first install of the package on this phone.
+  - agent: phone_run
+    body:
+      {
+        kind: install,
+        apk_path: app-f415a32.apk,
+        cwd: "${HOME}/repo",
+        wait: "0",
+        agent: Claude,
+      }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            notes: First install,
+            commit: f415a32925631416388fc51f478d4ccf8b79bef0,
+            apk: { file_name: app-f415a32.apk },
+          }
+    save: { first: /json/job/id }
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { job: "${first}", kind: install, notes: First install }
+  - send: { op: phone_result, job: "${first}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { job: "${first}", ok: true }
+  # Six commits later, named by the APK's file name: the four newest.
+  - agent: phone_run
+    body:
+      {
+        kind: install,
+        apk_path: "${HOME}/repo/app-08ab2f5.apk",
+        cwd: "${HOME}",
+        wait: "0",
+        agent: Claude,
+      }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            notes: "Add six\nAdd five\nAdd four\nAdd three\nand 2 more",
+            commit: 08ab2f5ff1e3cb4f42fcbabf5b9a1be72802844f,
+          }
+    save: { derived: /json/job/id }
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        job: "${derived}",
+        notes: "Add six\nAdd five\nAdd four\nAdd three\nand 2 more",
+      }
+  - send: { op: phone_result, job: "${derived}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { job: "${derived}", ok: true }
+  # The agent's notes, cleaned; the commit given by its ref.
+  - agent: phone_run
+    body:
+      {
+        kind: install,
+        apk_path: "${HOME}/app.apk",
+        notes: "  Faster start\n\nA   settings page ",
+        commit: main~1,
+        repo: "${HOME}/repo",
+        wait: "0",
+        agent: Claude,
+      }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            notes: "Faster start\nA settings page",
+            commit: "{{re:^[0-9a-f]{40}$}}",
+          }
+    save: { given: /json/job/id }
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { job: "${given}", notes: "Faster start\nA settings page" }
+  - send: { op: phone_result, job: "${given}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { job: "${given}", ok: true }
+  # No commit to tell: no notes.
+  - agent: phone_run
+    body:
+      {
+        kind: install,
+        apk_path: "${HOME}/app.apk",
+        cwd: "${HOME}/repo",
+        wait: "0",
+        agent: Claude,
+      }
+    expect:
+      status: 200
+      json: { job: { notes: "{{absent}}", commit: "{{absent}}" } }
+    save: { none: /json/job/id }
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        event: phone_job,
+        job: "${none}",
+        kind: install,
+        at: "{{integer}}",
+        expires_at: "{{integer}}",
+        agent: Claude,
+        apk:
+          {
+            url: /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk,
+            sha256: baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663,
+            size: 1392,
+            package: net.example.app,
+            version_code: 12,
+            version_name: "1.2",
+            file_name: app.apk,
+          },
+        $exact: true,
+      }
+  - assert_file:
+      path: .config/roamgate/phone/state.json
+      json:
+        devices:
+          [
+            {
+              id: pixel-8-0123,
+              installed: [net.example.app],
+              last_installs:
+                [
+                  {
+                    package: net.example.app,
+                    commit: "{{re:^[0-9a-f]{40}$}}",
+                    repo: "${HOME}/repo",
+                    notes: "Faster start\nA settings page",
+                    job: "${given}",
+                    at: "{{integer}}",
+                  },
+                ],
+            },
+          ]

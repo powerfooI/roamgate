@@ -170,7 +170,9 @@ pub fn notification_preference(task: &Map<String, Value>) -> &'static str {
         } else {
             "blocked"
         }
-    } else if text(task, "kind") == Some("blocked") {
+    } else if matches!(text(task, "kind"), Some("blocked" | "info")) {
+        // A script's notification (`roamgate notify`) was asked for: it
+        // goes where the alerts that need the user go, on by default.
         "blocked"
     } else {
         "completed"
@@ -250,6 +252,22 @@ mod tests {
             "paneId": "p1",
             "agent": "Claude",
         }))
+    }
+
+    #[test]
+    fn a_script_note_goes_with_the_alerts_and_its_tag_replaces() {
+        let note = task(json!({
+            "kind": "info", "connectionId": "roamgate-notify", "runtimeGeneration": 0,
+            "paneId": "notify:share", "title": "Shared", "body": "2 comments",
+        }));
+        assert_eq!(notification_preference(&note), "blocked");
+        let payload = task_push_payload(&note, Some("https://x.example/r"));
+        assert_eq!(
+            payload["tag"],
+            json!(r#"["roamgate-task","roamgate-notify",0,"notify:share"]"#)
+        );
+        assert_eq!(payload["target"], Value::Null);
+        assert_eq!(payload["path"], json!("https://x.example/r"));
     }
 
     /// web-push.test.ts: "push payload keeps the status wording and target".

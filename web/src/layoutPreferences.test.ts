@@ -34,6 +34,15 @@ describe("layout preferences", () => {
     expect(defaults.mobileSidebarOrder).toBe("agents-first");
     expect(defaults.desktopSidebarOrder).toBe("workspaces-first");
     expect(defaults.desktopStyle).toBe("standard");
+    expect(defaults.inspectorOpensExpanded).toBe(false);
+    expect(
+      parseLayoutPreferences('{"inspectorOpensExpanded":true}')
+        .inspectorOpensExpanded,
+    ).toBe(true);
+    expect(
+      parseLayoutPreferences('{"inspectorOpensExpanded":"yes"}')
+        .inspectorOpensExpanded,
+    ).toBe(false);
     expect(parseLayoutPreferences('{"desktopStyle":"flat"}').desktopStyle).toBe(
       "flat",
     );

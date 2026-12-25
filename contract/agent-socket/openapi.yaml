@@ -2529,7 +2529,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   /v1/phone_run:
     post:
-      summary: "phone_run: a phone job (kind install with apk_path, read on the asking pane's host and relative to cwd; launch with package and activity; screenshot; logs with package and since), for device (an id, its start or a name; default the only phone allowing jobs), waiting for the result while the phone is connected (wait: seconds, 100 at most; 90 for install, 45 otherwise)"
+      summary: "phone_run: a phone job (kind install with apk_path, read on the asking pane's host and relative to cwd, and notes, commit and repo for what is new; launch with package and activity; screenshot; logs with package and since), for device (an id, its start or a name; default the only phone allowing jobs), waiting for the result while the phone is connected (wait: seconds, 100 at most; 90 for install, 45 otherwise)"
       x-status: typed
       requestBody:
         content:
@@ -2599,6 +2599,21 @@ paths:
                     - number
                     - boolean
                 apk_path:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                notes:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                commit:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                repo:
                   type:
                     - string
                     - number
@@ -3249,6 +3264,69 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/script_notify:
+    post:
+      summary: "script_notify: roamgate notify's informational notification for the user (title, 200 characters; body, 2000; url, an https:// link or a /#... page a tap opens; tag, a newer one with the same tag replaces it), on no pane or session; 20 an hour, the others dropped (dropped: rate) with a warning logged"
+      x-status: typed
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Flat JSON; the server reads every value as a string (agent-server.ts formOf).
+              properties:
+                title:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                body:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                url:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                tag:
+                  type:
+                    - string
+                    - number
+                    - boolean
+              required:
+                - title
+              additionalProperties: false
+      responses:
+        "200":
+          description: The command's JSON reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notified:
+                    type: boolean
+                  dropped:
+                    type: string
+                    enum:
+                      - rate
+                required:
+                  - notified
+                additionalProperties: false
+        "400":
           description: Refused.
           content:
             application/json:
@@ -4451,6 +4529,12 @@ components:
             file_name: { type: string }
           required: [sha256, size, package, version_code]
           additionalProperties: false
+        notes:
+          type: string
+          description: 'An install''s notes, what the phone''s notification lists as new: the agent''s, else the subjects of the commits since the device''s last install of the package (four, then "and N more"), or "First install".'
+        commit:
+          type: string
+          description: The commit an install's APK was built from (its full id), found in the checkout.
         package: { type: string }
         activity: { type: string }
         since: { type: integer }

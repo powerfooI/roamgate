@@ -29,6 +29,7 @@ use roamgate_channel::peer::{BodyReceiver, HttpRequest, HttpResponse};
 use roamgate_channel::protocol::RpcError;
 use roamgate_git::{GitContext, Invocation, shell_quote};
 use roamgate_phone::apk::{MAX_APK_BYTES, valid_package};
+use roamgate_phone::notes::{FIRST_INSTALL, clean_notes, commit_candidates, derived_notes};
 use roamgate_phone::store::{
     Kind, Refusal, Status, parse_device, parse_since, valid_activity, valid_job_id,
 };
@@ -61,6 +62,11 @@ const REMOTE_TIMEOUT: Duration = Duration::from_secs(120);
 /// An APK no kept job needs is deleted once this old.
 const APK_GRACE_MS: i64 = 60 * 60 * 1000;
 const APK_CHUNK: usize = 256 * 1024;
+/// How long one git command finding an install's commits may take.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The commits between two installs read at most (the rest counted no
+/// further).
+const MAX_LOG_COMMITS: usize = 1000;
 
 fn status_error(message: impl Into<String>, status: u16) -> RpcError {
     let mut error = RpcError::new(message);
@@ -612,7 +618,9 @@ impl Phone {
         match kind {
             Kind::Install => {
                 let path = text(form, "apk_path").ok_or_else(|| bad("apk_path is required"))?;
-                job.apk = Some(self.take_apk(path, text(form, "cwd"), place).await?);
+                let apk = self.take_apk(path, text(form, "cwd"), place).await?;
+                self.install_notes(&mut job, &apk, form, path, place).await;
+                job.apk = Some(apk);
             }
             Kind::Launch => {
                 let package = text(form, "package").ok_or_else(|| bad("package is required"))?;
@@ -678,6 +686,130 @@ impl Phone {
         }
         self.wait(&id, wait).await;
         self.answer(&id, place).await
+    }
+
+    /// An install's commit and notes: the agent's notes, else the subjects
+    /// of the commits since the device's last install of that package
+    /// ("First install" on the first), read in the caller's checkout;
+    /// none when nothing can be told.
+    async fn install_notes(
+        &self,
+        job: &mut Job,
+        apk: &roamgate_phone::Apk,
+        form: &Value,
+        apk_path: &str,
+        place: &Place,
+    ) {
+        let absolute = |dir: &str| dir.starts_with('/') || std::path::Path::new(dir).is_absolute();
+        let apk_dir = apk_path
+            .rsplit_once('/')
+            .map(|(dir, _)| dir)
+            .filter(|dir| absolute(dir));
+        let dirs: Vec<&str> = match text(form, "repo") {
+            Some(repo) => vec![repo],
+            None => text(form, "cwd").into_iter().chain(apk_dir).collect(),
+        };
+        let dirs: Vec<&str> = dirs.into_iter().filter(|dir| absolute(dir)).collect();
+        let wanted: Vec<String> = match text(form, "commit") {
+            // A revision, never an option.
+            Some(commit) if !commit.starts_with('-') && commit.len() <= 200 => {
+                vec![commit.to_owned()]
+            }
+            Some(_) => Vec::new(),
+            None => apk
+                .file_name
+                .as_deref()
+                .map(commit_candidates)
+                .unwrap_or_default(),
+        };
+        'found: for dir in &dirs {
+            for commit in &wanted {
+                let spec = format!("{commit}^{{commit}}");
+                if let Some(sha) = self
+                    .git(place, dir, &["rev-parse", "--verify", "--quiet", &spec])
+                    .await
+                    .map(|out| out.trim().to_owned())
+                    .filter(|sha| sha.len() >= 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    job.commit = Some(sha);
+                    job.repo = Some((*dir).to_owned());
+                    break 'found;
+                }
+            }
+        }
+        if let Some(notes) = text(form, "notes").and_then(clean_notes) {
+            job.notes = Some(notes);
+            return;
+        }
+        let (first, last) = {
+            let state = self.state.lock().unwrap();
+            (
+                state.first_install(&job.device, &apk.package),
+                state
+                    .last_install(&job.device, &apk.package)
+                    .and_then(|last| last.commit.clone()),
+            )
+        };
+        if first {
+            job.notes = Some(FIRST_INSTALL.to_owned());
+            return;
+        }
+        let (Some(last), Some(commit), Some(repo)) = (last, job.commit.clone(), job.repo.clone())
+        else {
+            return;
+        };
+        if last == commit {
+            return;
+        }
+        let count = format!("--max-count={MAX_LOG_COMMITS}");
+        let range = format!("{last}..{commit}");
+        if let Some(out) = self
+            .git(
+                place,
+                &repo,
+                &["log", "--no-merges", "--format=%s", &count, &range, "--"],
+            )
+            .await
+        {
+            let subjects: Vec<String> = out.lines().map(str::to_owned).collect();
+            job.notes = derived_notes(&subjects);
+        }
+    }
+
+    /// `git -C dir args...` where the asking pane is: its stdout, when it
+    /// exits 0.
+    async fn git(&self, place: &Place, dir: &str, args: &[&str]) -> Option<String> {
+        let mut argv: Vec<String> = vec!["git".into(), "-C".into(), dir.into()];
+        argv.extend(args.iter().map(|arg| (*arg).to_owned()));
+        let ran = match &place.ssh {
+            None => {
+                let git = GitContext::local(Arc::new(roamgate_git::exec::LocalRunner::system()));
+                git.run(Invocation::local(argv), GIT_TIMEOUT).await
+            }
+            Some((host, git)) => {
+                let command = argv
+                    .iter()
+                    .map(|arg| shell_quote(arg))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                git.run(
+                    Invocation::ssh_read(host, &command, Some("phone.notes")),
+                    GIT_TIMEOUT,
+                )
+                .await
+            }
+        };
+        match ran {
+            Ok(ran) if ran.code == 0 => Some(ran.stdout),
+            Ok(_) => None,
+            Err(error) => {
+                self.log.info(
+                    "phone install notes: git did not run",
+                    Some(&fields(json!({"error": error.0}))),
+                );
+                None
+            }
+        }
     }
 
     /// Waits until the job finishes, its phone goes away, or `seconds`.

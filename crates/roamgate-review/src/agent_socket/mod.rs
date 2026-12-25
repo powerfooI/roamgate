@@ -10,6 +10,7 @@ pub mod form;
 pub mod host;
 pub mod output;
 pub mod remote;
+pub mod script_notify;
 pub mod server;
 pub mod texts;
 

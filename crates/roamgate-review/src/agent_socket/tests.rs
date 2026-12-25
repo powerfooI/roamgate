@@ -172,6 +172,11 @@ impl AgentSocketHost for Fake {
         Box::pin(async { Ok(()) })
     }
 
+    fn script_notify(&self, input: Value) -> HostAsk<()> {
+        self.record("script_notify", &input);
+        Box::pin(async { Ok(()) })
+    }
+
     fn workspaces(&self, input: Value) -> HostAsk<Value> {
         let under = json!({"under": input["workspaceId"]});
         self.answer("workspaces", input, &None, under)
@@ -1219,6 +1224,41 @@ async fn compare_opens_a_tree_to_tree_review_of_two_versions() {
         .await
         .unwrap_err();
     assert_eq!(refused.message, "--compare takes OLD NEW");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_notifies_outside_any_pane_twenty_an_hour() {
+    let s = setup();
+    let form = |body: Value| crate::agent_socket::form_of(&body.to_string()).unwrap();
+    let note = json!({"title": "Shared", "body": "2 comments", "url": "https://x.example/r", "tag": "share"});
+    for _ in 0..20 {
+        let sent = s
+            .agent
+            .handle(LOCAL_SOCKET_KEY, "script_notify", form(note.clone()))
+            .await
+            .unwrap();
+        assert_eq!(sent, json!({"notified": true}));
+    }
+    let dropped = s
+        .agent
+        .handle(LOCAL_SOCKET_KEY, "script_notify", form(note.clone()))
+        .await
+        .unwrap();
+    assert_eq!(dropped, json!({"notified": false, "dropped": "rate"}));
+    let calls = s.host.calls("script_notify");
+    assert_eq!(calls.len(), 20);
+    assert_eq!(calls[0], note);
+    // A title is required.
+    let refused = s
+        .agent
+        .handle(
+            LOCAL_SOCKET_KEY,
+            "script_notify",
+            form(json!({"title": ""})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.message, "a notification needs a title");
 }
 
 #[tokio::test(flavor = "multi_thread")]

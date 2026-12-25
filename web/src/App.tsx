@@ -112,7 +112,11 @@ import {
   writeReviewMemory,
 } from "./reviewPins";
 import { takeVoiceArrival } from "./voiceArrival";
-import { LAYOUT_CHANGE_EVENT, useLayoutPreferences } from "./layoutPreferences";
+import {
+  inspectorOpensExpanded,
+  LAYOUT_CHANGE_EVENT,
+  useLayoutPreferences,
+} from "./layoutPreferences";
 import { useSystemBack } from "./systemBack";
 import {
   frontendFreshnessState,
@@ -2967,7 +2971,10 @@ export default function App() {
         view,
         dock,
         size,
-        expanded: sameOwner ? current.expanded : preferences.expanded,
+        // Opening (not switching views while open): expanded when asked.
+        expanded:
+          (!current?.open && inspectorOpensExpanded()) ||
+          (sameOwner ? current.expanded : preferences.expanded),
         returnTabId,
         originPaneId: options.originPaneId,
         initialDirectory: options.initialDirectory,
@@ -4208,7 +4215,9 @@ export default function App() {
       const aside = reviewAsideRef.current === owner;
       reviewAsideRef.current = null;
       if (!onChanges || !toggled || aside) {
-        const expanded = changesExpandedRef.current.get(owner) ?? true;
+        const expanded =
+          (!current?.open && inspectorOpensExpanded()) ||
+          (changesExpandedRef.current.get(owner) ?? true);
         if (inspectorStateRef.current?.expanded !== expanded)
           setInspectorExpanded(expanded);
       }

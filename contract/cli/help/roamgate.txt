@@ -14,6 +14,7 @@ Commands:
   auth         show or rotate login credentials and sign out browsers
   connections  list, test and edit Herdr connection profiles
   push         send a test Web Push notification to enrolled devices
+  notify       send the user an informational notification from a script
   phone        install and test apps on your phone through the Roamgate app
   activity     read the activity log: day summaries, events, status
   reviews      export or import the Reviews' order, overrides, views, efforts

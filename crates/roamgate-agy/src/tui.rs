@@ -114,12 +114,14 @@ impl TerminalDriver for AgyTerminalDriver {
             return TerminalReadiness {
                 background: None,
                 background_known: true,
+                agents_listed: 0,
                 refusal: Some("AGY is waiting for confirmation in the terminal".into()),
             };
         }
         TerminalReadiness {
             background: None,
             background_known: true,
+            agents_listed: 0,
             refusal: None,
         }
     }

@@ -40,12 +40,13 @@ function validNotificationPath(path) {
   );
 }
 
-/** A YouTube link (a video at the second a call left it): opened as is. */
-function youtubeLink(path) {
+/* A link elsewhere, opened as is: a YouTube video at the second a call
+   left it, or what `roamgate notify --url` gave. https only. */
+function externalLink(path) {
   return (
     typeof path === "string" &&
     path.length <= 2048 &&
-    /^https:\/\/(youtu\.be|(www\.|m\.)?youtube\.com)\//.test(path)
+    /^https:\/\/[^/?#\s]+([/?#]\S*)?$/.test(path)
   );
 }
 
@@ -61,7 +62,7 @@ self.addEventListener("push", (event) => {
       const target = message?.target;
       const valid = validNotificationTarget(target);
       const path =
-        validNotificationPath(message?.path) || youtubeLink(message?.path)
+        validNotificationPath(message?.path) || externalLink(message?.path)
           ? message.path
           : null;
       await self.registration.showNotification(
@@ -91,7 +92,7 @@ self.addEventListener("notificationclick", (event) => {
   if (data?.type !== "roamgate:task-notification-activate") return;
   // Notifications without a valid target only focus or open the app.
   const target = validNotificationTarget(data.target) ? data.target : null;
-  if (youtubeLink(data.path)) {
+  if (externalLink(data.path)) {
     event.waitUntil(self.clients.openWindow(data.path));
     return;
   }

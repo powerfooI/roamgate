@@ -218,6 +218,7 @@ pub struct ServiceOptions {
     pub session_tweak: Option<Arc<dyn Fn(&mut SessionOptions) + Send + Sync>>,
     pub handover_times: Option<HandoverTimes>,
     pub terminal_tasks: Option<TerminalTasks>,
+    pub terminal_agents: Option<TerminalTasks>,
     pub exact_status: Option<PaneQuery<String>>,
     pub exit_swallowed: Option<ExitSwallowed>,
     pub hold_poll_ms: u64,
@@ -354,6 +355,7 @@ impl ServiceOptions {
             session_tweak: None,
             handover_times: None,
             terminal_tasks: None,
+            terminal_agents: None,
             exact_status: None,
             exit_swallowed: None,
             hold_poll_ms: 25_000,
@@ -2077,6 +2079,7 @@ impl ConversationService {
             deps.closed = Some(closed.clone());
             deps.lease_lock = Some(lease_lock.clone());
             deps.terminal_tasks = options.terminal_tasks.clone();
+            deps.terminal_agents = options.terminal_agents.clone();
             deps.exact_status = options.exact_status.clone();
             deps.exit_swallowed = options.exit_swallowed.clone();
             if let Some(times) = &options.handover_times {
@@ -2102,6 +2105,26 @@ impl ConversationService {
                     if let Some(me) = me.upgrade() {
                         me.pane_closed(pane);
                     }
+                }));
+            }
+            {
+                let me = me.clone();
+                deps.on_release_background = Some(Arc::new(move |pane, session_id| {
+                    let Some(me) = me.upgrade() else { return false };
+                    // A terminal probe cannot see a headless turn, queued input,
+                    // a pending permission prompt or background subagents.
+                    if let Some(session) = me.session(pane)
+                        && (session.session_id() != session_id
+                            || me.restart_refusal_of(pane, &session).is_some())
+                    {
+                        return false;
+                    }
+                    me.log(
+                        "a background conversation lets its session go to another pane",
+                        json!({"pane": pane}),
+                    );
+                    me.pane_closed(pane);
+                    true
                 }));
             }
             {

@@ -3,9 +3,11 @@ family: agent_chat
 description: >
   On a host whose PATH has claude but no agy, agent_chat.agents says AGY is
   not installed there (looked up with the login shell, as a ! line runs),
-  and agent_chat.switch_agent to AGY is refused with one plain sentence and
-  not_installed, before Claude is stopped: the conversation stays on Claude
-  and its next message goes to the same Claude process.
+  and agent_chat.switch_agent to AGY is refused with one plain sentence
+  saying where it looked, and not_installed, before Claude is stopped: the
+  conversation stays on Claude and its next message goes to the same Claude
+  process. Once agy is installed, the next switch asks the host again
+  instead of taking the answer it kept, and moves the conversation.
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
 platforms: [linux, macos]
@@ -33,6 +35,22 @@ server:
   files:
     "${ROOT}/work/.keep": ""
   fakes:
+    agy:
+      session_id: 22222222-3333-4444-8555-666666666666
+      default_turn:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: AGY answered },
+                  },
+              },
+          }
     claude:
       default_turn:
         - { $echo_user: true }
@@ -93,7 +111,7 @@ steps:
       {
         ok: false,
         not_installed: true,
-        reason: "{{re:^AGY isn't installed on .+; staying on Claude$}}",
+        reason: "{{re:^AGY wasn't found on .+ \\(looked for agy on PATH and /.+/\\.local/bin/agy\\); staying on Claude$}}",
       }
   - expect_log:
       {
@@ -112,6 +130,18 @@ steps:
     message: { data: { text: Claude answered } }
   - fake_calls:
       { program: claude, argv_match: "--input-format stream-json", count: 1 }
+  # agy installed: the switch asks again at once, and moves.
+  - sh: cp "${ROOT}/bin/claude" "${ROOT}/bin/agy"
+    expect: { exit: 0 }
+  - call: agent_chat.switch_agent
+    id: to-agy
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: manual }
+  - await: to-agy
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, agent: agy }
+  - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }
   - call: agent_chat.unsubscribe
     params: { pane_id: p1 }
     reply: { ok: true, $exact: true }

@@ -1,0 +1,55 @@
+.failed-task-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 720px;
+  margin: 20px auto;
+  padding: 12px 14px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.failed-task-note-lead {
+  margin: 0;
+  color: var(--muted);
+}
+
+.failed-task-note pre {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.failed-task-note-error {
+  color: var(--danger-text);
+}
+
+.failed-task-note-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+.failed-task-note-facts dt {
+  color: var(--muted);
+}
+
+.failed-task-note-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.failed-task-note-prompt summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.failed-task-note-prompt pre {
+  margin-top: 6px;
+}

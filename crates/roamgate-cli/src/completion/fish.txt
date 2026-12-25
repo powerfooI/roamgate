@@ -101,6 +101,13 @@ complete -c roamgate -n __fish_use_subcommand -a push -d 'send a test Web Push n
 complete -c roamgate -n '__fish_seen_subcommand_from push' -a 'test'
 complete -c roamgate -n '__fish_seen_subcommand_from push' -l json
 complete -c roamgate -n '__fish_seen_subcommand_from push' -l help
+complete -c roamgate -n __fish_use_subcommand -a notify -d 'send the user an informational notification from a script'
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l title
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l body
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l url
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l tag
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l json
+complete -c roamgate -n '__fish_seen_subcommand_from notify' -l help
 complete -c roamgate -n __fish_use_subcommand -a phone -d 'install and test apps on your phone through the Roamgate app'
 complete -c roamgate -n '__fish_seen_subcommand_from phone' -a 'devices install launch screenshot logs job'
 complete -c roamgate -n '__fish_seen_subcommand_from phone' -l json

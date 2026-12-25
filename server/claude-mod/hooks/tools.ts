@@ -339,6 +339,9 @@ const HANDLERS: Record<string, Pick<RoamgateTool, "body" | "cwd">> = {
     body: (input) =>
       phoneRun("install", input, {
         apk_path: requiredString(input, "apk_path"),
+        notes: optionalString(input, "notes"),
+        commit: optionalString(input, "commit"),
+        repo: optionalString(input, "repo"),
       }),
   },
   phone_launch: {

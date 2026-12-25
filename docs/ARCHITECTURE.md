@@ -4548,8 +4548,9 @@ Every notification goes through one source
 (`crates/roamgate-notify/src/feed.rs`): it builds the message once
 (`taskPushPayload`) and hands it to two sinks, Web Push and the notification
 socket. The sources are the task notifications above, Ranger task runs, an
-agent's own `roamgate-review notify`, and agents' permission prompts and
-questions (a prompt is notified once, when it opens).
+agent's own `roamgate-review notify`, a script's `roamgate notify` (below),
+and agents' permission prompts and questions (a prompt is notified once,
+when it opens).
 
 The socket, `GET /api/notifications/ws`, is for the Android app's foreground
 service (no FCM). It takes the login cookie like every other route (401
@@ -4590,9 +4591,10 @@ history), then `{"event":"ready","last":<last id>}`, then streams new events:
   only the path, so a replay gets the same origin.
   `group` is the workspace label (or id, or connection), `Ranger` for Ranger
   runs. `kind` is `blocked`, `completed`, `review` (an agent's `notify`),
-  `work` (a work item for the user) or
-  `ranger_task`; the client switch it obeys is `completed` for completed
-  agents and succeeded Ranger runs, `blocked` for the others. `actions` is
+  `work` (a work item for the user), `info` (a script's `roamgate notify`)
+  or `ranger_task`; the client switch it obeys is `completed` for completed
+  agents and succeeded Ranger runs, `blocked` for the others. A link
+  elsewhere (`https://`) is the `url` as it is. `actions` is
   present only on an agent's permission prompt.
 - A notification replaces an earlier one with its tag, as on the device.
 - `notification_clear` withdraws a tag when its reason is gone: the agent left
@@ -4628,6 +4630,28 @@ instead: the device preference `quietWithAndroidApp` (**Don't send Web Push
 while the Android app is connected** in the settings) skips that browser while
 any `android` client of the feed is connected and heard from within 70 s.
 There is one login, so any such client counts.
+
+### Script notifications
+
+`roamgate notify --title T [--body B] [--url URL] [--tag TAG]` lets a
+script on the machine (a timer, a cron job) tell the user something. It
+posts the agent socket's `script_notify` (the local socket, as `roamgate
+phone` does; access is the socket file's), which needs no pane or session
+and touches no Work item. The notification is kind `info` on the feed and
+goes to Web Push like the others, under the `blocked` switch (the user
+asked for it). `url` is what a tap opens: an `https://` link, which the
+service worker opens as it is, or a page of the app (`/#...`). `tag` stands
+as the notification's pane (`["roamgate-task","roamgate-notify",0,
+"notify:<tag>"]`), so a newer one with the same tag replaces it on the
+devices and in the feed; without a tag each stands alone. Title 200
+characters, body 2000, url 2048, tag 64 (letters, digits, `-_.:`).
+
+At most 20 go through an hour (a sliding window, in memory), apart from the
+agents' notifications and the Companion's cap: past that the socket answers
+`{"notified": false, "dropped": "rate"}` and logs a warning, and the
+command still exits 0 so the script carries on. It exits 1 when Roamgate is
+not running (no socket, or none answering) or refuses the notification, and
+2 on a usage error.
 
 ### Phone jobs
 
@@ -4682,12 +4706,13 @@ each later hello until it ends, the device is sent each unfinished job:
     "package": "net.example.app",
     "version_code": 12,
     "version_name": "1.2",
-    "file_name": "app-debug.apk"
-  }
+    "file_name": "app-783fbfc.apk"
+  },
+  "notes": "Faster start\nA settings page\nand 2 more"
 }
 ```
 
-`kind` is `install` (with `apk`), `launch` (`package`, `activity` when
+`kind` is `install` (with `apk`, and `notes` when there are some), `launch` (`package`, `activity` when
 named: a class `.Settings` or a component `net.example.app/.Settings`;
 else the package's launch intent), `screenshot`, or `logs` (`package`,
 `since` in ms or null). `agent` is who asked, for the phone's notification.
@@ -4701,6 +4726,21 @@ The app runs a job once however often it is sent (by `job`), and only
 jobs of the socket of the server it signed in to: `apk.url` is a path on
 that origin, never another host.
 
+- Install notes: what is new, for the install's notification (the first
+  line collapsed, all of them expanded): plain text, one change per line,
+  500 characters at most. They are the agent's `notes` when it gave some;
+  else "First install" when no install job put that package on that
+  device yet; else the subjects of the commits between the device's last
+  done install of the package (`last_installs` in `phone/state.json`: its
+  commit, checkout and notes) and this one's commit, newest first, four
+  of them then "and N more" (`git log --no-merges` in the checkout); none
+  when either commit is unknown or they are the same. The commit is
+  `phone_run`'s `commit` (a revision), else a word of the APK's file name
+  that is 7 to 40 hex digits (`gym-783fbfc.apk`, `-g783fbfc` of `git
+  describe`), resolved with `git rev-parse` in `repo`, else `cwd`, else
+  the APK's directory, on the asking pane's host; the job keeps its full
+  id (`commit`, `repo`) and its `notes`, which the agent's answer shows.
+  Cases in `contract/vectors/phone-install-notes.json`.
 - Install: `GET /api/phone/apk/<sha256>.apk` with the login cookie, the
   sha256 and size checked before Android's PackageInstaller
   (`REQUEST_INSTALL_PACKAGES`, granted once) installs it. The first install
@@ -4758,7 +4798,8 @@ stayed away" or "did not finish it"); a connected phone is told
 socket's `phone_devices`, `phone_run` and `phone_job` (no browser RPC
 makes one). `phone_run` takes `kind` and its fields, `device` (an id, its
 start or a name; by default the only phone allowing jobs, or the only one
-of those online) and `wait`; `install`'s `apk_path` is read on the asking
+of those online) and `wait`; `install` takes `notes`, `commit` and `repo`
+(install notes, above), and its `apk_path` is read on the asking
 pane's host (an SSH host's through its connection, 256 MiB at most; 512 MiB
 here), relative to `cwd`, its manifest read for the package, versionCode,
 versionName and launcher activity (refused when it is no APK), and kept by

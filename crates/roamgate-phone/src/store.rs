@@ -123,6 +123,27 @@ pub struct Device {
     /// them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub installed: Vec<String>,
+    /// The last done install of each package: the commit it was built
+    /// from, what the next install's notes count from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_installs: Vec<LastInstall>,
+}
+
+/// A device's last done install of a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastInstall {
+    pub package: String,
+    /// The commit the APK was built from (its full id), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The checkout it was found in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The notes the phone showed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    pub job: String,
+    pub at: i64,
 }
 
 /// The `device` of the app's hello (or `phone_device`).
@@ -220,6 +241,16 @@ pub struct Job {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apk: Option<Apk>,
+    /// An install's notes: what is new, as the phone's notification
+    /// lists it (the agent's, else the commits since the last install).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// The commit an install's APK was built from (its full id), and the
+    /// checkout it was found in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,6 +282,9 @@ impl Job {
             stage: None,
             reason: None,
             apk: None,
+            notes: None,
+            commit: None,
+            repo: None,
             package: None,
             activity: None,
             since: None,
@@ -293,6 +327,9 @@ impl Job {
                 out["file_name"] = json!(name);
             }
             event["apk"] = out;
+            if let Some(notes) = &self.notes {
+                event["notes"] = json!(notes);
+            }
         }
         if let Some(package) = &self.package {
             event["package"] = json!(package);
@@ -327,6 +364,12 @@ impl Job {
         out["expires_at"] = json!(self.expires_at);
         if let Some(apk) = &self.apk {
             out["apk"] = serde_json::to_value(apk).unwrap_or(Value::Null);
+        }
+        if let Some(notes) = &self.notes {
+            out["notes"] = json!(notes);
+        }
+        if let Some(commit) = &self.commit {
+            out["commit"] = json!(commit);
         }
         if let Some(package) = &self.package {
             out["package"] = json!(package);
@@ -461,16 +504,30 @@ impl Versioned for State {
         self.jobs.retain(|job| valid_job_id(&job.id));
         for device in &mut self.devices {
             device.installed.retain(|package| valid_package(package));
+            device
+                .last_installs
+                .retain(|last| valid_package(&last.package));
         }
         // The installs kept from before the devices said what they hold.
-        let done: Vec<(String, String)> = self
+        let mut done: Vec<Job> = self
             .jobs
             .iter()
             .filter(|job| job.kind == Kind::Install && job.status == Status::Done)
-            .filter_map(|job| Some((job.device.clone(), job.apk.as_ref()?.package.clone())))
+            .filter(|job| job.apk.is_some())
+            .cloned()
             .collect();
-        for (device, package) in done {
-            self.installed(&device, &package);
+        done.sort_by_key(|job| job.finished_at.unwrap_or(job.updated_at));
+        for job in done {
+            self.installed(&job.device, &job.apk.as_ref().unwrap().package);
+            let known = self.device(&job.device).is_some_and(|device| {
+                device.last_installs.iter().any(|last| {
+                    Some(&last.package) == job.apk.as_ref().map(|apk| &apk.package)
+                        && last.at >= job.finished_at.unwrap_or(job.updated_at)
+                })
+            });
+            if !known {
+                self.record_install(&job);
+            }
         }
         self
     }
@@ -532,6 +589,7 @@ impl State {
                 first_seen: now,
                 last_seen: now,
                 installed: Vec::new(),
+                last_installs: Vec::new(),
             }),
         }
         if self.devices.len() > MAX_DEVICES {
@@ -714,12 +772,49 @@ impl State {
             });
         job.finish(status, reason, now);
         if status == Status::Done && job.kind == Kind::Install {
-            let package = job.apk.as_ref().map(|apk| apk.package.clone());
-            if let Some(package) = package {
-                self.installed(device, &package);
+            let job = job.clone();
+            if let Some(apk) = &job.apk {
+                self.installed(device, &apk.package);
+                self.record_install(&job);
             }
         }
         Ok(())
+    }
+
+    /// A done install is its device's last of its package.
+    fn record_install(&mut self, job: &Job) {
+        let Some(apk) = &job.apk else {
+            return;
+        };
+        let Some(device) = self.devices.iter_mut().find(|each| each.id == job.device) else {
+            return;
+        };
+        device
+            .last_installs
+            .retain(|last| last.package != apk.package);
+        device.last_installs.push(LastInstall {
+            package: apk.package.clone(),
+            commit: job.commit.clone(),
+            repo: job.repo.clone(),
+            notes: job.notes.clone(),
+            job: job.id.clone(),
+            at: job.finished_at.unwrap_or(job.updated_at),
+        });
+    }
+
+    /// The device's last done install of `package`.
+    pub fn last_install(&self, device: &str, package: &str) -> Option<&LastInstall> {
+        self.device(device)?
+            .last_installs
+            .iter()
+            .find(|last| last.package == package)
+    }
+
+    /// Whether no install job put `package` on `device` yet.
+    pub fn first_install(&self, device: &str, package: &str) -> bool {
+        !self
+            .device(device)
+            .is_some_and(|each| each.installed.iter().any(|each| each == package))
     }
 
     /// The device holds `package`, installed by a job.
@@ -1147,8 +1242,55 @@ mod tests {
             format!("/api/phone/apk/{}.apk", "ab".repeat(32))
         );
         assert_eq!(event["apk"]["version_code"], 3);
+        assert_eq!(event.get("notes"), None);
+        job.notes = Some("Faster start\nNew settings".into());
+        assert_eq!(job.event()["notes"], "Faster start\nNew settings");
         let logs = Job::new(Kind::Logs, "phone-aaaa", "Claude", 1);
         assert_eq!(logs.event()["since"], Value::Null);
+    }
+
+    #[test]
+    fn a_done_install_is_the_last_one_its_notes_count_from() {
+        let mut state = State::default();
+        state.hello(hello("phone-aaaa", true), 1);
+        assert!(state.first_install("phone-aaaa", "net.x.app"));
+        let install = |state: &mut State, commit: &str, status: &str, at: i64| {
+            let mut job = Job::new(Kind::Install, "phone-aaaa", "Claude", at);
+            job.apk = Some(Apk {
+                sha256: "ab".repeat(32),
+                size: 10,
+                package: "net.x.app".into(),
+                version_code: 1,
+                version_name: None,
+                min_sdk: None,
+                launcher: None,
+                file_name: None,
+            });
+            job.commit = Some(commit.into());
+            job.notes = Some(format!("built from {commit}"));
+            let id = job.id.clone();
+            state.add(job).unwrap();
+            state
+                .result("phone-aaaa", &id, status, None, at + 1)
+                .unwrap();
+        };
+        install(&mut state, "aaa", "done", 10);
+        install(&mut state, "bbb", "failed", 20);
+        assert!(!state.first_install("phone-aaaa", "net.x.app"));
+        let last = state.last_install("phone-aaaa", "net.x.app").unwrap();
+        assert_eq!(last.commit.as_deref(), Some("aaa"));
+        assert_eq!(last.notes.as_deref(), Some("built from aaa"));
+        install(&mut state, "ccc", "done", 30);
+        let last = state.last_install("phone-aaaa", "net.x.app").unwrap();
+        assert_eq!((last.commit.as_deref(), last.at), (Some("ccc"), 31));
+        assert_eq!(state.device("phone-aaaa").unwrap().last_installs.len(), 1);
+        // A state from before `last_installs` learns it from its done jobs.
+        let mut old = state.clone();
+        old.devices[0].last_installs.clear();
+        let old = old.normalize();
+        let last = old.last_install("phone-aaaa", "net.x.app").unwrap();
+        assert_eq!(last.commit.as_deref(), Some("ccc"));
+        assert_eq!(state.clone().normalize(), state);
     }
 
     #[test]
