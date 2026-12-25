@@ -540,6 +540,9 @@ pub struct TerminalReadiness {
     pub background_known: bool,
     /// Why the TUI cannot be exited now (a draft, a dialog), if anything.
     pub refusal: Option<String>,
+    /// Subagents the footer lists ("← 5 agents"), running or finished: the
+    /// transcript tells which still run.
+    pub agents_listed: usize,
 }
 
 pub trait TerminalDriver: Send + Sync {

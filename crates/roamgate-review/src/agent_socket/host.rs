@@ -105,6 +105,11 @@ pub trait AgentSocketHost: Send + Sync + 'static {
     fn notify(&self, _input: Value) -> HostAsk<()> {
         unavailable()
     }
+    /// A script's notification for the user, for information only (`roamgate
+    /// notify`): `{title, body?, url?, tag?}`.
+    fn script_notify(&self, _input: Value) -> HostAsk<()> {
+        unavailable()
+    }
     /// Workspaces an agent makes or starts work in: `{connectionId, paneId,
     /// workspaceId, command, params}`.
     fn workspaces(&self, _input: Value) -> HostAsk<Value> {

@@ -61,6 +61,7 @@
         "@xterm/addon-clipboard": "^0.2.0",
         "@xterm/addon-fit": "0.12.0-beta.336",
         "@xterm/addon-unicode-graphemes": "^0.4.0",
+        "@xterm/addon-webgl": "0.20.0-beta.333",
         "@xterm/xterm": "6.1.0-beta.340",
         "beautiful-mermaid": "^1.1.3",
         "cmdk": "^1.1.1",
@@ -546,6 +547,8 @@
     "@xterm/addon-fit": ["@xterm/addon-fit@0.12.0-beta.336", "", { "peerDependencies": { "@xterm/xterm": "^6.1.0-beta.340" } }, "sha512-GaP1onQgAR6DD7vSqg6Yv+RgPpWNweu0nAgjV2/iNCfxSK77K7McV4Z6K1g9NBl2WO5Y8LcHm4Ei9WAni44qXg=="],
 
     "@xterm/addon-unicode-graphemes": ["@xterm/addon-unicode-graphemes@0.4.0", "", {}, "sha512-9+/CqwbKcnlkJU4d3wIgO+wjsL8f6vyz+UwUWLu6nADQz8Gr8ONqGCJfdDjIdI+yYZLABQqQy47FzEM6AWELjw=="],
+
+    "@xterm/addon-webgl": ["@xterm/addon-webgl@0.20.0-beta.333", "", { "peerDependencies": { "@xterm/xterm": "^6.1.0-beta.340" } }, "sha512-XtI5fOB4rpnaTGMZKjpapCY9a1p/lJzRnPQK6J85WPTySEZbeVax04G3Nkd35HFtXrGC26xRMQlFQEmsE8DbeQ=="],
 
     "@xterm/xterm": ["@xterm/xterm@6.1.0-beta.340", "", {}, "sha512-lZcQAUI/CRT5MktEUmmEOo+MIDSEJjuHB2FxNNyJocr9jX114w2r5NL+xgTmCUmXE3YvzC79OnXOvBkLfVs8Gw=="],
 

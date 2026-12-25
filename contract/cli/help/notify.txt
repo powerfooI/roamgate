@@ -1,0 +1,23 @@
+Send the user an informational notification from a script.
+
+Usage:
+  roamgate notify --title <text> [--body <text>] [--url <link>] [--tag <tag>] [--json]
+
+Options:
+  --title <text>  what the notification says, up to 200 characters (required)
+  --body <text>   more detail, up to 2000 characters
+  --url <link>    what a tap opens: an https:// link, or a page of Roamgate (/#...)
+  --tag <tag>     a newer notification with the same tag replaces the last one
+                  (letters, digits, - _ . or :, up to 64)
+  --json          print the server's answer
+
+The notification goes to the notification feed and to every device enrolled
+for Web Push, under the switch of the alerts that need you. It is for
+information only: no agent session, nothing on the Work board. It reaches
+the Roamgate server running on this machine through its local agent socket.
+
+At most 20 notifications an hour go through; past that they are dropped,
+with a warning in the server's log, and the command still exits 0.
+
+Exit status: 0 when sent (or dropped by the cap), 1 when Roamgate is not
+running here or refuses the notification, 2 on a usage error.

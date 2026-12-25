@@ -84,6 +84,7 @@ pub type ExitDialogFn = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 pub type ResumeCommand = Arc<dyn Fn(&str, &[String], &dyn TerminalDriver) -> String + Send + Sync>;
 pub type TerminalTasks =
     Arc<dyn Fn(String, String) -> BoxFuture<'static, Result<usize, String>> + Send + Sync>;
+pub type ReleaseBackground = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 pub type ExitSwallowed =
     Arc<dyn Fn(String, String, i64) -> BoxFuture<'static, Result<bool, String>> + Send + Sync>;
 
@@ -114,9 +115,16 @@ pub struct HandoverDeps {
     pub launch_command: Option<LaunchCommand>,
     /// A lease's pane is gone: its lease and process go too.
     pub on_pane_gone: Option<PaneFn>,
+    /// A conversation that holds a session in the background (its pane
+    /// shows something else) is let go: its process stops, its lease goes.
+    /// Return false if the live session cannot be released yet.
+    pub on_release_background: Option<ReleaseBackground>,
     /// The background commands the pane's session still runs, from its
     /// transcript, asked when the footer cannot say: (pane, Herdr agent).
     pub terminal_tasks: Option<TerminalTasks>,
+    /// The subagents the transcript says still run (not the finished ones
+    /// Claude's footer keeps listing).
+    pub terminal_agents: Option<TerminalTasks>,
     /// Someone should know (the log): the exit asked first and was
     /// answered Stay.
     pub on_exit_dialog: Option<ExitDialogFn>,
@@ -155,7 +163,9 @@ impl HandoverDeps {
             resume_profile: None,
             launch_command: None,
             on_pane_gone: None,
+            on_release_background: None,
             terminal_tasks: None,
+            terminal_agents: None,
             on_exit_dialog: None,
             exact_status: None,
             exit_swallowed: None,
@@ -581,7 +591,9 @@ impl Handover {
         self.until(
             || {
                 Box::pin(async {
-                    let after = herdr.read_detection(pane_id).await?;
+                    // A pane Herdr no longer reads (its agent exited) has
+                    // no question on it either.
+                    let after = herdr.read_detection(pane_id).await.unwrap_or_default();
                     if terminal.exit_dialog(&after).is_some() {
                         return Ok(false);
                     }
@@ -741,9 +753,15 @@ impl Handover {
                                     .answer_exit_dialog(&pane_id, &*terminal)
                                     .await
                                     .unwrap_or(false);
-                                stayed.store(asked, Ordering::SeqCst);
-                                if asked {
+                                // Stay keeps the TUI; one that exited
+                                // anyway leaves its shell, as any exit.
+                                if asked && this.deps().herdr.pid_alive(pid).await {
+                                    stayed.store(true, Ordering::SeqCst);
                                     return Ok(true);
+                                }
+                                if asked {
+                                    let info = this.deps().herdr.process_info(&pane_id).await?;
+                                    return Ok(shell_in_foreground(&info, &*terminal));
                                 }
                                 if this
                                     .exit_was_swallowed(&pane_id, &watch.command, watch.sent_at)
@@ -809,6 +827,64 @@ impl Handover {
             return Ok(self.deps().leases.get(&other_pane).map(|_| other));
         }
         Ok(Some(other))
+    }
+
+    /// Another conversation holding this session, and whether it can be
+    /// taken: one that runs in the background (no holder shows it in its
+    /// pane, or that pane now runs another agent or session) is let go
+    /// once it is idle, and this pane takes the session; a pane that
+    /// shows it keeps it, and the refusal names that pane.
+    async fn owner_elsewhere(&self, pane_id: &str, session_id: &str) -> Step<Option<Obj>> {
+        let Some(other) = self.live_owner_elsewhere(pane_id, session_id).await? else {
+            return Ok(None);
+        };
+        let other_pane = lease_str(&other, "pane_id").unwrap_or("").to_owned();
+        let shown = self.deps().holders.connected(&other_pane, None, None)
+            && match self.deps().herdr.agent_get(&other_pane).await {
+                Ok(Some(agent)) => session_of(Some(&agent)).is_none_or(|id| id == session_id),
+                Ok(None) => false,
+                Err(_) => true,
+            };
+        if shown {
+            return Ok(Some(refuse(format!(
+                "Conversation mode already owns this session in pane {other_pane}; switch it back to the terminal there first"
+            ))));
+        }
+        let status = self
+            .deps()
+            .exact_status
+            .as_ref()
+            .and_then(|exact| exact(&other_pane));
+        self.guard()?;
+        // The owner may have changed during pane_exists or agent_get.
+        if !self.deps().leases.get(&other_pane).is_some_and(|lease| {
+            lease_str(&lease, "session_id") == Some(session_id)
+                && lease_str(&lease, "phase") == Some("conversation")
+        }) {
+            return Ok(Some(refuse("The other pane's conversation changed")));
+        }
+        if matches!(status.as_deref(), Some("working" | "blocked"))
+            || self
+                .deps()
+                .on_release_background
+                .as_ref()
+                .is_some_and(|release| !release(&other_pane, session_id))
+        {
+            return Ok(Some(refuse(
+                "The session's background conversation is working; it is taken over once it is idle",
+            )));
+        }
+        if self
+            .deps()
+            .leases
+            .by_session(session_id)
+            .is_some_and(|still| lease_str(&still, "pane_id") != Some(pane_id))
+        {
+            return Ok(Some(refuse(
+                "The session's background conversation could not be stopped",
+            )));
+        }
+        Ok(None)
     }
 
     /// Why the pane's agent cannot be asked to exit now, if so.
@@ -940,14 +1016,8 @@ impl Handover {
             {
                 return Ok(Exit::Refused(refuse("The pane now runs another session")));
             }
-            if self
-                .live_owner_elsewhere(pane_id, &session_id)
-                .await?
-                .is_some()
-            {
-                return Ok(Exit::Refused(refuse(
-                    "Conversation mode already owns this session in another pane",
-                )));
+            if let Some(refusal) = self.owner_elsewhere(pane_id, &session_id).await? {
+                return Ok(Exit::Refused(refusal));
             }
             let screen = match herdr.read_detection(pane_id).await {
                 Ok(screen) => screen,
@@ -974,6 +1044,26 @@ impl Handover {
                         "1 background command".to_owned()
                     } else {
                         format!("{count} background commands")
+                    };
+                    return Ok(Exit::Refused(wait_for_background(&*terminal, Some(&work))));
+                }
+            }
+            // Exiting ends its running subagents: wait for them. Only those
+            // the footer lists and the transcript says run: finished ones
+            // stay listed, and ones a past Claude ran stay "running" in the
+            // transcript.
+            if ready.agents_listed > 0
+                && let Some(agents) = &self.deps().terminal_agents
+            {
+                let running = agents(pane_id.to_owned(), terminal.herdr_agent().to_owned())
+                    .await
+                    .unwrap_or(0)
+                    .min(ready.agents_listed);
+                if running > 0 {
+                    let work = if running == 1 {
+                        "1 subagent".to_owned()
+                    } else {
+                        format!("{running} subagents")
                     };
                     return Ok(Exit::Refused(wait_for_background(&*terminal, Some(&work))));
                 }
@@ -1099,9 +1189,17 @@ impl Handover {
                                     .answer_exit_dialog(pane_id, &*terminal)
                                     .await
                                     .unwrap_or(false);
-                                stayed.store(asked, Ordering::SeqCst);
-                                if asked {
+                                // Stay keeps the TUI. One that exited
+                                // anyway (the exit was already under way)
+                                // leaves its shell, and the switch goes on
+                                // as for any exit.
+                                if asked && herdr.pid_alive(tui.pid).await {
+                                    stayed.store(true, Ordering::SeqCst);
                                     return Ok(true);
+                                }
+                                if asked {
+                                    let info = herdr.process_info(pane_id).await?;
+                                    return Ok(shell_in_foreground(&info, &*terminal));
                                 }
                                 let taken = self
                                     .exit_was_swallowed(pane_id, terminal.exit_command(), sent_at)
@@ -1637,14 +1735,8 @@ impl Handover {
                 },
             );
         }
-        if self
-            .live_owner_elsewhere(pane_id, &spec.session_id)
-            .await?
-            .is_some()
-        {
-            return Ok(refuse(
-                "Conversation mode already owns this session in another pane",
-            ));
+        if let Some(refusal) = self.owner_elsewhere(pane_id, &spec.session_id).await? {
+            return Ok(refusal);
         }
         let ids = vec![spec.session_id.clone()];
         match herdr.writer_elsewhere(pane_id, &ids, &[]).await {

@@ -6,9 +6,9 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
-## 1.140
+## 1.146
 
-inventory: 0e319c8d0a9793e391abf16fcc03049049bd8522a0a78b2fd710f9fa75d869fd
+inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac
 
 - A branch's own commits counted, and listed on demand.
   `bridge.work.branch` takes `commits` (default true; false: count
@@ -22,9 +22,9 @@ inventory: 0e319c8d0a9793e391abf16fcc03049049bd8522a0a78b2fd710f9fa75d869fd
   the count and lists the commits once it is tapped. New asset
   `sh/branch-distance.sh`. Family: work.
 
-## 1.139
+## 1.145
 
-inventory: 0e319c8d0a9793e391abf16fcc03049049bd8522a0a78b2fd710f9fa75d869fd
+inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac
 
 - Branch links in a stack. A work item's `branch` link takes an optional
   `base` (the branch it sits on; given again in `add_links`, it replaces
@@ -44,9 +44,9 @@ inventory: 0e319c8d0a9793e391abf16fcc03049049bd8522a0a78b2fd710f9fa75d869fd
   `work.branch_stack`, `review.host`'s `loadStackBase` and
   `review.connection`'s `readStackBase`. Families: work, review.
 
-## 1.138
+## 1.144
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 Every file of a checkout, for the Files viewer's fuzzy finder.
 
@@ -55,9 +55,9 @@ Every file of a checkout, for the Files viewer's fuzzy finder.
   with no query to match (`query` may be empty), cut at 50,000 instead of
   100. Family: file.
 
-## 1.137
+## 1.143
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 The review's diff asks the language servers. Family: lsp.
 
@@ -72,9 +72,9 @@ The review's diff asks the language servers. Family: lsp.
   here".
 - `lsp.status` with `head: true` adds `head`, the checkout's HEAD commit.
 
-## 1.136
+## 1.142
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 Roamgate's rules and skill put new tasks on the Work board first.
 Families: work, agents.
@@ -89,9 +89,9 @@ Families: work, agents.
 - The installed skill (`contract/assets/skill/SKILL.md`) opens with the
   same rule, in its own section.
 
-## 1.135
+## 1.141
 
-inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
 
 A workspace pinned to a project, and an empty project deleted. Same
 inventory.
@@ -110,6 +110,106 @@ inventory.
   (`conflict`). Family: work.
 - `work_list {boards: true}` marks a pinned workspace's board `pinned`,
   and a project line lists its `pinned` workspaces. Family: work.
+
+## 1.140
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+- Install notes. Agent socket `phone_run` install takes `notes` (what is
+  new, plain text lines, 500 characters at most), `commit` (the revision
+  the APK was built from) and `repo` (its checkout); without `commit`, a
+  7 to 40 hex digit word of the APK's file name names it. Without
+  `notes`, the server derives them: "First install" when no install put
+  the package on the device, else the subjects of the commits between
+  the device's last done install of it and this commit (four, then "and
+  N more"), else none. The `phone_job` event of an install carries
+  `notes`; the job's view shows `notes` and `commit`. Storage
+  `data:phone`: jobs keep `notes`, `commit`, `repo`; devices keep
+  `last_installs` (package, commit, repo, notes, job, at). Tool
+  `phone_install` takes `notes`, `commit` and `repo`, `roamgate phone
+  install` `--notes`, `--commit` and `--repo`. Vectors in
+  `contract/vectors/phone-install-notes.json`. Family: phone.
+
+## 1.139
+
+inventory: f884b470685bb902185311f92267f05e329c6434da1e49dbc870f8f4f4e78b33
+
+- New CLI command `roamgate notify --title T [--body B] [--url URL]
+  [--tag TAG] [--json]` and agent socket command `script_notify {title,
+  body?, url?, tag?}`: a script on the machine sends the user an
+  informational notification (feed kind `info`; devices and feed
+  clients let it through under the switch of the alerts that need the
+  user, `blocked`), on no pane or session and with no Work item. A
+  tap opens `url` (an https link, or a `/#...` page of the app); a newer
+  one with the same `tag` replaces it. 20 an hour; past that the socket
+  answers `{notified: false, dropped: "rate"}` and logs a warning, apart
+  from the agents' and the Companion's caps. The command exits 0 when sent
+  or dropped, 1 when Roamgate is not running or refuses, 2 on usage. The
+  service worker now opens any https link a notification carries, not
+  only YouTube's. Family: notifications.
+
+## 1.138
+
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
+
+A handover to conversation mode takes over a session another conversation
+holds in the background instead of refusing it.
+
+- `agent_chat.handover` (and the automatic hand-over of a Claude started in
+  a pane, and `fg` of a suspended conversation): when another pane's lease
+  holds the session but no holder shows it there (or that pane now runs
+  another session), that conversation is let go once it is idle (its
+  process stops, its lease goes) and the handover goes on. While it works,
+  the refusal is `The session's background conversation is working; it is
+  taken over once it is idle` (the automatic hand-over tries again). A pane
+  that shows it still refuses, now naming it: `Conversation mode already
+  owns this session in pane <pane>; switch it back to the terminal there
+  first`. Family: conversation.
+
+## 1.137
+
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
+
+A subagent whose spawn failed keeps what it was asked. Family: agents.
+
+- A session's task of kind `agent` or `teammate` whose Agent call failed
+  before it started (an unknown agent type, a refused call: no `agentId`)
+  carries `prompt`, the prompt the call gave (its first 4000 characters),
+  beside its `summary` (the call's error). The web shows both, with the
+  task's type, in place of an empty conversation.
+
+## 1.136
+
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
+
+The agent switcher asks the host again before it refuses.
+
+- rpc `agent_chat.switch_agent` never refuses from a kept answer: a host
+  that did not have the agent is asked again at the switch, so an agent
+  installed since moves the conversation at once. A start that finds no
+  program asks the host too; when the probe finds it there, the switch says
+  the start's own words instead. Family: agent_chat.
+- rpc `agent_chat.switch_agent`'s refusal says where it looked: "Maki
+  wasn't found on Mac (looked for maki on PATH and
+  /Users/me/.local/bin/maki); staying on Claude", or "(looked for maki on
+  the pane's PATH)" when only the start could tell. Family: agent_chat.
+- rpc `agent_chat.agents`: an agent the host has is kept five minutes, one
+  it does not have thirty seconds, per connection and program. The probe
+  runs as one `sh -c` line, so a login shell that is not POSIX (fish) tells
+  too; a probe whose shell failed (the session's folder gone, a shell
+  error) says null, never not installed. Family: agent_chat.
+
+## 1.135
+
+inventory: 812dbc3b334306544984bf3554f98ea4efb5d535460ff777e81aa7bd378f4088
+
+- New `terminal.history_rows` (`terminal_id`, optional `lines`, at most
+  1000): the last rows of an attached endpoint terminal's history, coloured
+  (`text`, rows separated by newlines), read through Herdr's `pane.read`
+  (source `recent`, format `ansi`) without moving anybody's view. The
+  browser keeps them and scrolls through them locally, while its
+  `terminal.scroll` still moves the pane's view. A legacy terminal is
+  refused. Family: terminal.
 
 ## 1.134
 

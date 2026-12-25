@@ -346,7 +346,12 @@ fn own_fields(name: &str, command: &str, input: &Input) -> Result<Fields, InputE
         "phone_install" => fields.extend(phone_run(
             "install",
             input,
-            vec![("apk_path", Some(json!(required_string(input, "apk_path")?)))],
+            vec![
+                ("apk_path", Some(json!(required_string(input, "apk_path")?))),
+                ("notes", str_value(optional_string(input, "notes")?)),
+                ("commit", str_value(optional_string(input, "commit")?)),
+                ("repo", str_value(optional_string(input, "repo")?)),
+            ],
         )?),
         "phone_launch" => fields.extend(phone_run(
             "launch",

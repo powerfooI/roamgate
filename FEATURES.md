@@ -155,6 +155,15 @@ wherever it lives.
   multiline paste.
 - Scroll with wheel, trackpad, touch, or page shortcuts. Mouse-aware apps
   receive clicks and drags; hold Option (macOS) or Shift to select text instead.
+  A trackpad's burst of wheel events scrolls once per frame, and a selection
+  dragged past the pane's edge keeps scrolling, up to a page per step.
+- A shell's last 1,000 history rows scroll locally: the first wheel up reads
+  them once, without moving anybody's view, and the next wheel moves repaint
+  at once while the pane's own view follows. Above them, or in a viewer
+  narrower than the pane, scrolling goes through Herdr as before.
+- Terminals paint with WebGL when the browser has a hardware GPU context, and
+  with xterm's DOM renderer otherwise (no WebGL, a software rasterizer, or a
+  lost context).
 - On macOS, Option types characters (`@`, `[`, `~` on many layouts) by default.
   **Menu > Preferences > Behavior > Option key as Alt in terminals** makes it
   send Alt-modified keys instead, for shell and Herdr Alt bindings.
@@ -223,6 +232,9 @@ to return to the current tab, even after switching tabs with the inspector open.
     them scrolling sideways, More and Close at the end. From the tabs, Tab
     goes on to the view's controls; every key stays as it was.
 - Dock right or bottom, resize, or expand. Narrow layouts use drill-down views.
+- **Open the inspector expanded** (Preferences, Layout, desktop) opens it
+  expanded every time it opens, however it is opened; Restore Inspector dock
+  docks it until it closes, and the next opening is expanded again.
 - Single-click opens a temporary preview tab; double-click keeps it. Open files
   are restored per connection and checkout. A file outside the checkout, and
   any file of a workspace without one (whose Files root follows its focused
@@ -1149,7 +1161,12 @@ Inspector state is scoped to each checkout; see
   that only one Claude can write a session, and whether that one is idle;
   **Go to it** shows that pane and, while that Claude is idle, **Quit it
   and switch** exits it (its pane and shell stay) and switches. One that
-  works or waits on a question is never quit. In conversation mode the
+  works or waits on a question is never quit. When conversation mode
+  already holds the session elsewhere but no pane shows it (a conversation
+  left running in the background, its pane now on something else), the
+  switch takes the session over: it waits until that conversation is idle,
+  stops it and goes on; one shown in another pane keeps it, and the refusal
+  names that pane. In conversation mode the
   pane shows the chat only,
   with no mode label in its header, and **Open in terminal** in that header
   (on a phone, **Terminal** in More options) hands the session back; when it
@@ -3173,6 +3190,11 @@ search the same way. See
   for finished agents when you turn that on, delivered by
   [Web Push](docs/DEPLOYMENT.md#web-push-notifications) even with the page
   closed. Delivery is best-effort.
+- Scripts on the machine notify you too: `roamgate notify --title T [--body
+  B] [--url URL] [--tag TAG]` sends an informational notification to the
+  feed and your devices; a tap opens the link, a newer one with the same tag
+  replaces it, 20 an hour at most. See
+  [script notifications](docs/ARCHITECTURE.md#script-notifications).
 - Select the inbox icon next to the Ranger compass on desktop or choose
   **More options > Task inbox** on mobile. The inbox shows up to 500 task
   events received in the last 24 hours across the bridge's Herdr connections,

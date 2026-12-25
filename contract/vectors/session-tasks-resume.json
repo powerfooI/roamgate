@@ -2138,6 +2138,92 @@
           ]
         }
       ]
+    },
+    {
+      "name": "a fork's transcript does not list the call that started it",
+      "group": ["a fork's own transcript"],
+      "calls": [
+        {
+          "fn": "session-tasks.parseSessionTasks",
+          "args": [
+            [
+              {
+                "type": "fork-context-ref",
+                "agentId": "a1b2c3d4e5f60718a",
+                "parentSessionId": "00000000-0000-4000-8000-000000000001",
+                "parentLastUuid": "00000000-0000-4000-8000-000000000002",
+                "contextLength": 120
+              },
+              {
+                "parentUuid": null,
+                "isSidechain": true,
+                "agentId": "a1b2c3d4e5f60718a",
+                "type": "assistant",
+                "uuid": "00000000-0000-4000-8000-000000000003",
+                "timestamp": "2026-11-04T17:50:29.024Z",
+                "message": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_01ForkStartedItself00001",
+                      "name": "Agent",
+                      "input": {
+                        "description": "Fix the sample bug",
+                        "subagent_type": "fork",
+                        "name": "sample-worker",
+                        "prompt": "Fix the sample bug."
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "00000000-0000-4000-8000-000000000003",
+                "isSidechain": true,
+                "agentId": "a1b2c3d4e5f60718a",
+                "type": "user",
+                "uuid": "00000000-0000-4000-8000-000000000004",
+                "timestamp": "2026-11-04T17:50:29.125Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_01ForkStartedItself00001",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Fork started — that fork is you."
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>\n\nYour directive: Fix the sample bug."
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "00000000-0000-4000-8000-000000000004",
+                "isSidechain": true,
+                "agentId": "a1b2c3d4e5f60718a",
+                "type": "assistant",
+                "uuid": "00000000-0000-4000-8000-000000000005",
+                "timestamp": "2026-11-04T17:51:00.000Z",
+                "message": {
+                  "role": "assistant",
+                  "content": [
+                    { "type": "text", "text": "Task: fix the sample bug." }
+                  ]
+                }
+              }
+            ]
+          ],
+          "result": []
+        }
+      ]
     }
   ]
 }

@@ -1319,7 +1319,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "phone_install",
     "command": "phone_run",
-    "description": "Install an APK on the user's phone through the Roamgate app, wherever the phone is (no adb, no same Wi-Fi): Roamgate reads the APK where you have it, the phone downloads and checks it, and Android installs it (the first install of an app asks the user to confirm on the phone; updates of apps Roamgate installed go through without a tap from Android 12). Answers the job: status done, refused (the user said no), failed (with the reason), timed_out, or queued/sent/running with a message when the phone is away or still busy (phone_job waits again). The phone shows a notification naming you and the APK.",
+    "description": "Install an APK on the user's phone through the Roamgate app, wherever the phone is (no adb, no same Wi-Fi): Roamgate reads the APK where you have it, the phone downloads and checks it, and Android installs it (the first install of an app asks the user to confirm on the phone; updates of apps Roamgate installed go through without a tap from Android 12). Pass notes: 1 to 4 short lines saying what changed for the user since the last install, in plain words. Answers the job: status done, refused (the user said no), failed (with the reason), timed_out, or queued/sent/running with a message when the phone is away or still busy (phone_job waits again). The phone shows a notification naming you and the APK, with the notes (or, without them, the subjects of the commits since the last install, or First install on the first one).",
     "deferred": true,
     "inputSchema": {
       "type": "object",
@@ -1327,6 +1327,19 @@ export const MOD_TOOLS: readonly {
         "apk_path": {
           "type": "string",
           "description": "The APK, an absolute path on your machine."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "What is new for the user since the last install of this app, in plain words: 1 to 4 short lines (one change per line, plain text, no Markdown), the phone's notification shows them. Leave it out to let Roamgate list the subjects of the commits since the last install."
+        },
+        "commit": {
+          "type": "string",
+          "description": "The commit the APK was built from (an id or a ref), when its file name does not say it (app-783fbfc.apk does). Roamgate keeps it to list what is new at the next install."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The checkout the APK was built from, an absolute path. Default: your working directory, else the APK's directory."
         },
         "device": {
           "type": "string",

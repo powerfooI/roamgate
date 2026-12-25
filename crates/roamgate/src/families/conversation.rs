@@ -1171,33 +1171,27 @@ async fn build_connection(
             },
         ));
     }
-    {
+    for (agents, kinds) in [
+        (false, &["command", "monitor"][..]),
+        (true, &["agent", "teammate"][..]),
+    ] {
         let readers = readers.clone();
-        options.terminal_tasks = Some(Arc::new(move |pane: String, agent: String| {
-            let readers = readers.clone();
-            Box::pin(async move {
-                let read = readers
-                    .read_tasks(&json!({"pane_id": pane, "agent": agent}))
-                    .await
-                    .map_err(|error| error.message)?;
-                Ok(read
-                    .get("tasks")
-                    .and_then(Value::as_array)
-                    .map(|tasks| {
-                        tasks
-                            .iter()
-                            .filter(|task| {
-                                task.get("status").and_then(Value::as_str) == Some("running")
-                                    && matches!(
-                                        task.get("kind").and_then(Value::as_str),
-                                        Some("command" | "monitor")
-                                    )
-                            })
-                            .count()
-                    })
-                    .unwrap_or(0))
-            })
-        }));
+        let count: roamgate_conversation::handover::TerminalTasks =
+            Arc::new(move |pane: String, agent: String| {
+                let readers = readers.clone();
+                Box::pin(async move {
+                    let read = readers
+                        .read_tasks(&json!({"pane_id": pane, "agent": agent}))
+                        .await
+                        .map_err(|error| error.message)?;
+                    Ok(running_tasks(&read, kinds))
+                })
+            });
+        if agents {
+            options.terminal_agents = Some(count);
+        } else {
+            options.terminal_tasks = Some(count);
+        }
     }
     {
         let readers = readers.clone();
@@ -1863,4 +1857,23 @@ async fn internal(
     connection.teller.mirror();
     connection.teller.flush().await;
     Ok(result)
+}
+
+/// The tasks of `kinds` a tasks read says still run.
+fn running_tasks(read: &Value, kinds: &[&str]) -> usize {
+    read.get("tasks")
+        .and_then(Value::as_array)
+        .map(|tasks| {
+            tasks
+                .iter()
+                .filter(|task| {
+                    task.get("status").and_then(Value::as_str) == Some("running")
+                        && task
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .is_some_and(|kind| kinds.contains(&kind))
+                })
+                .count()
+        })
+        .unwrap_or(0)
 }

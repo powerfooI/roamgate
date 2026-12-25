@@ -130,6 +130,11 @@ impl AgentSocketHost for ReverseSocketHost {
         Box::pin(async move { asked.await.map(|_| ()) })
     }
 
+    fn script_notify(&self, input: Value) -> HostAsk<()> {
+        let asked: HostAsk<Value> = self.ask("scriptNotify", input);
+        Box::pin(async move { asked.await.map(|_| ()) })
+    }
+
     fn workspaces(&self, input: Value) -> HostAsk<Value> {
         self.ask("workspaces", input)
     }

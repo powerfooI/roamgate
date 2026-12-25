@@ -138,6 +138,7 @@ steps:
             version_name: "1.2",
             file_name: app.apk,
           },
+        notes: First install,
         $exact: true,
       }
   - agent: phone_job

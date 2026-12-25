@@ -243,6 +243,15 @@ impl TerminalDriver for TestTerminal {
             background: work,
             background_known: readable,
             refusal,
+            agents_listed: screen
+                .lines()
+                .filter_map(|line| {
+                    let rest = line.split('\u{2190}').nth(1)?.trim_start();
+                    let count = rest.split_whitespace().next()?.parse::<usize>().ok()?;
+                    rest.contains("agent").then_some(count)
+                })
+                .max()
+                .unwrap_or(0),
         }
     }
     fn exit_command(&self) -> &str {

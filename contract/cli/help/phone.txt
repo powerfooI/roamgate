@@ -2,7 +2,7 @@ Install and test apps on your phone through the Roamgate Android app.
 
 Usage:
   roamgate phone devices [--json]
-  roamgate phone install APK [--device D] [--wait S] [--json]
+  roamgate phone install APK [--notes TEXT] [--commit C] [--repo DIR] [--device D] [--wait S] [--json]
   roamgate phone launch PACKAGE [--activity A] [--device D] [--wait S] [--json]
   roamgate phone screenshot [--out FILE] [--device D] [--wait S] [--json]
   roamgate phone logs PACKAGE [--since T] [--out FILE] [--device D] [--wait S] [--json]
@@ -16,7 +16,13 @@ most.
 
 install sends the APK (its package and version read from its manifest);
 Android asks to confirm the first install of an app, updates of apps
-Roamgate installed need no tap from Android 12. launch starts the app's
+Roamgate installed need no tap from Android 12. The phone's notification
+lists what is new: --notes (a few short lines, 500 characters at most),
+else the subjects of the commits since the last install of that app on
+that phone, read in --repo (default: the working directory, else the
+APK's) between the commit of that install and --commit, or the commit
+the APK's name says (app-783fbfc.apk); "First install" the first time.
+launch starts the app's
 launcher activity, or --activity (.Settings, net.example.app/.Settings).
 launch and logs take only a package an install put on that phone, and
 --activity only a class or component of that package.

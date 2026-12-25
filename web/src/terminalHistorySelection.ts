@@ -84,6 +84,8 @@ export class TerminalHistorySelection {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  /** An edge scroll already ran in this drag, so the next one need not wait. */
+  private autoscrolling = false;
   private request = 0;
   releasingNative = false;
 
@@ -228,6 +230,7 @@ export class TerminalHistorySelection {
   }
 
   private schedule() {
+    if (!this.edge()) this.autoscrolling = false;
     if (
       this.timer ||
       this.pending ||
@@ -236,16 +239,27 @@ export class TerminalHistorySelection {
       !this.edge()
     )
       return;
+    // Each step waits for the endpoint's repaint, so once a step has run the
+    // next follows on the next frame. Only the first waits, so a drag that
+    // brushes the edge does not scroll at once.
+    const delay = this.autoscrolling ? 16 : 100;
     this.timer = setTimeout(() => {
       this.timer = null;
       const rect = this.bounds();
       const y = this.pointer?.y ?? 0;
       const distance = rect ? Math.max(rect.top - y, y - rect.bottom, 0) : 0;
+      const rowHeight = rect ? rect.height / this.term.rows : 1;
+      // Up to a page per step the further past the edge the pointer goes;
+      // scroll() still keeps an overlap row, so no row is ever skipped.
       const lines = rect
-        ? Math.min(12, 1 + Math.ceil(distance / (rect.height / this.term.rows)))
+        ? Math.min(
+            Math.max(12, this.term.rows - 1),
+            1 + Math.ceil((distance / rowHeight) * 2),
+          )
         : 3;
+      this.autoscrolling = true;
       this.scroll(this.edge(), lines);
-    }, 100);
+    }, delay);
   }
 
   private scroll(direction: "up" | "down" | null, requestedLines = 3) {
@@ -340,6 +354,7 @@ export class TerminalHistorySelection {
 
   finish() {
     this.dragging = false;
+    this.autoscrolling = false;
     this.cancelTimers();
   }
   reset() {

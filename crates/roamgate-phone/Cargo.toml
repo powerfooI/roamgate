@@ -20,3 +20,4 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 
 [dev-dependencies]
 base64 = "0.22"
+roamgate-protocol = { path = "../roamgate-protocol", features = ["vectors"] }

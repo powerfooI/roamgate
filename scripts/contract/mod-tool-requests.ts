@@ -107,6 +107,15 @@ const CALLS: [string, Record<string, unknown>][] = [
   ["phone_install", { apk_path: "/work/app/build/app-debug.apk" }],
   ["phone_install", { apk_path: "app-debug.apk", device: "Pixel 8", wait: 30 }],
   ["phone_install", { apk_path: "/x.apk", wait: "12" }],
+  [
+    "phone_install",
+    {
+      apk_path: "/work/app/build/app-783fbfc.apk",
+      notes: "Faster start\nNew settings page",
+      commit: "783fbfc",
+      repo: "/work/app",
+    },
+  ],
   ["phone_install", { apk_path: "/x.apk", wait: -1 }],
   ["phone_install", { apk_path: "/x.apk", wait: "soon" }],
   ["phone_install", {}],

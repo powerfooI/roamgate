@@ -896,3 +896,17 @@
     right: 64px;
   }
 }
+
+/* No backdrop blur over a scrolling terminal on a touch-only device. */
+@media (hover: none) and (pointer: coarse) {
+  :where(html[data-layout="mobile"])
+    :is(
+      .terminal-mobile-keys-toggle,
+      .terminal-mobile-keys-panel,
+      .terminal-mobile-side-shortcuts button
+    ) {
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

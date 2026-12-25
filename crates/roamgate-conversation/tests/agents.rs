@@ -1081,3 +1081,229 @@ async fn a_running_subagent_s_call_is_relaunched_not_uncertain() {
     assert!(!prompts[0].contains("Agent ("));
     assert!(prompts.iter().any(|p| p.contains("Relaunch it now")));
 }
+
+#[cfg(unix)]
+/// Starts the spawner's processes, but the `fail`-th start (0-based) fails
+/// as the holder says a program it cannot find.
+struct FailingStart {
+    inner: Arc<MultiBackendSpawner>,
+    starts: Mutex<usize>,
+    fail: usize,
+    error: String,
+}
+
+#[cfg(unix)]
+impl SpawnHeadless for FailingStart {
+    fn spawn(
+        &self,
+        options: HeadlessSpawnOptions,
+    ) -> BoxFuture<'_, Result<Option<Arc<dyn HeadlessProcess>>, String>> {
+        let failing = !options.attach_only && {
+            let mut starts = self.starts.lock().unwrap();
+            *starts += 1;
+            *starts - 1 == self.fail
+        };
+        if failing {
+            let error = self.error.clone();
+            return Box::pin(async move { Err(error) });
+        }
+        self.inner.spawn(options)
+    }
+}
+
+/// The pane's host as a login shell sees it: `home` its HOME and a PATH
+/// without agy; `shell` the login shell's own program (`sh`, or `fish`).
+#[cfg(unix)]
+fn host_shell(dir: &std::path::Path, home: &std::path::Path, shell: &str) -> ServiceShell {
+    use std::os::unix::fs::PermissionsExt;
+    let login = dir.join("login");
+    std::fs::write(
+        &login,
+        format!(
+            "#!/bin/sh\nexport HOME='{}' PATH=/usr/bin:/bin\nexec {shell} \"$@\"\n",
+            home.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let login = login.to_string_lossy().into_owned();
+    Arc::new(roamgate_conversation::shell::ProcessShellRunner {
+        argv: Arc::new(move |cwd: &str, command: &str| {
+            roamgate_conversation::shell::local_shell_argv("/bin/sh", cwd, command, &login)
+        }),
+        hold: None,
+    })
+}
+
+#[cfg(unix)]
+type ServiceShell = Arc<dyn roamgate_conversation::shell::ShellRunner>;
+
+/// As [`start_on`], the session in `cwd`.
+#[cfg(unix)]
+async fn start_in(leases: &LeaseStore, service: &ConversationService, cwd: &str) {
+    leases.set(obj! {
+        "pane_id" => "w1:p1",
+        "session_id" => "claude-1",
+        "cwd" => cwd,
+        "phase" => "conversation",
+        "agent" => "claude",
+    });
+    settle().await;
+    service.subscribe(1, "w1:p1");
+    service
+        .send("w1:p1", "Port the parser", vec![], Some("u1".into()))
+        .await
+        .unwrap();
+    settle().await;
+}
+
+/// 2026-12-16: maki was refused on the Mac, the user installed it, and the
+/// next switch was refused again from the kept answer for five minutes.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_switch_asks_the_host_again_once_the_agent_is_installed() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let spawner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let shell = host_shell(tmp.path(), &home, "/bin/sh");
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        Arc::default(),
+        Some(json!("allow")),
+        "claude-1",
+        move |opts| {
+            opts.run_shell = Some(shell);
+            opts.host_label = Some("mac".into());
+        },
+    );
+    start_in(&leases, &service, &work.to_string_lossy()).await;
+    let agents = service.agents("w1:p1").await;
+    assert_eq!(agents["agents"][1]["agent"], "agy");
+    assert_eq!(agents["agents"][1]["installed"], false, "{agents}");
+
+    let refused = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["not_installed"], true);
+    assert_eq!(
+        refused["reason"],
+        format!(
+            "AGY wasn't found on mac (looked for agy on PATH and {}/.local/bin/agy); staying on Claude",
+            home.display()
+        )
+    );
+    // Refused before Claude was stopped.
+    assert_eq!(spawner.count(), 1);
+
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("agy"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(bin.join("agy"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let switched = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    assert_eq!(spawner.count(), 2);
+}
+
+/// A login shell that is not POSIX (the Mac's fish) runs the probe as
+/// one `sh -c` line: it tells, and a switch to an agent the host does
+/// not have is refused before the running one stops.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_fish_login_shell_tells_whether_the_agent_is_there() {
+    let Some(fish) = [
+        "/usr/bin/fish",
+        "/usr/local/bin/fish",
+        "/opt/homebrew/bin/fish",
+    ]
+    .into_iter()
+    .find(|path| std::path::Path::new(path).exists()) else {
+        eprintln!("no fish here: skipped");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let spawner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let shell = host_shell(tmp.path(), &home, fish);
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        Arc::default(),
+        Some(json!("allow")),
+        "claude-1",
+        move |opts| {
+            opts.run_shell = Some(shell);
+            opts.host_label = Some("mac".into());
+        },
+    );
+    start_in(&leases, &service, &work.to_string_lossy()).await;
+    let agents = service.agents("w1:p1").await;
+    assert_eq!(agents["agents"][1]["installed"], false, "{agents}");
+    let refused = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    assert_eq!(refused["not_installed"], true, "{refused}");
+    assert_eq!(spawner.count(), 1);
+}
+
+/// A probe that cannot run where the session is (its folder gone) cannot
+/// tell: the switch goes on. A start that then finds no program refuses
+/// it, saying where it looked, and the next switch asks again instead of
+/// taking that answer.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_probe_that_cannot_run_tells_nothing_and_a_failed_start_is_not_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let inner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let spawner = Arc::new(FailingStart {
+        inner: inner.clone(),
+        starts: Mutex::new(0),
+        fail: 1,
+        error: "agy did not start: [Errno 2] No such file or directory: 'agy'".into(),
+    });
+    let shell = host_shell(tmp.path(), &home, "/bin/sh");
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner,
+        None,
+        Arc::default(),
+        Some(json!("allow")),
+        "claude-1",
+        move |opts| {
+            opts.run_shell = Some(shell);
+            opts.host_label = Some("mac".into());
+        },
+    );
+    let gone = tmp.path().join("gone");
+    start_in(&leases, &service, &gone.to_string_lossy()).await;
+    let agents = service.agents("w1:p1").await;
+    assert_eq!(agents["agents"][1]["installed"], Value::Null, "{agents}");
+
+    let refused = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    settle().await;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["not_installed"], true);
+    assert_eq!(
+        refused["reason"],
+        "AGY wasn't found on mac (looked for agy on the pane's PATH); staying on Claude"
+    );
+
+    let switched = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+}

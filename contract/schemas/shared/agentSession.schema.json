@@ -54,6 +54,10 @@
         "summary": {
           "type": "string"
         },
+        "prompt": {
+          "type": "string",
+          "description": "A subagent whose spawn failed (an unknown agent type, a refused call): the prompt it was given, since it has no conversation to read."
+        },
         "startedAt": {
           "type": "string"
         },

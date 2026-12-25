@@ -408,6 +408,7 @@ components:
                     },
                   "additionalProperties": false,
                 },
+              "notes": { "type": "string", "maxLength": 500 },
               "package": { "type": "string" },
               "activity": { "type": "string" },
               "since": { "type": ["integer", "null"] },

@@ -195,6 +195,10 @@ async fn socket(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<
             notify_from_agent(layer, cx, &input).await;
             Ok(json!({}))
         }
+        "scriptNotify" => {
+            notify_from_script(cx, &input);
+            Ok(json!({}))
+        }
         "workspaces" => workspaces_from_agent(layer, &input).await,
         "reviews" => {
             let caller = agent_caller(layer, &input).await;
@@ -614,6 +618,37 @@ async fn notify_from_agent(layer: &Layer, cx: &FamilyContext, input: &Value) {
     ) {
         layer.clients.broadcast(&line, "event", None);
     }
+}
+
+/// A script's notification (`roamgate notify`): for information only, on
+/// no connection's pane. Its tag stands as the pane, so a newer one with
+/// the same tag replaces it on the devices and in the feed; without one
+/// each stands alone.
+fn notify_from_script(cx: &FamilyContext, input: &Value) {
+    static SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let slot = match text(input, "tag").filter(|tag| !tag.is_empty()) {
+        Some(tag) => format!("notify:{tag}"),
+        None => format!(
+            "notify:{}-{}",
+            cx.clock.now(),
+            SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ),
+    };
+    let task = json!({
+        "kind": "info",
+        "connectionId": "roamgate-notify",
+        "runtimeGeneration": 0,
+        "paneId": slot,
+        "agent": "Script",
+        "workspaceLabel": "Roamgate",
+        "title": text(input, "title").unwrap_or(""),
+        "body": text(input, "body").unwrap_or(""),
+    });
+    let mut extra = json!({"kind": "info"});
+    if let Some(url) = text(input, "url").filter(|url| !url.is_empty()) {
+        extra["path"] = json!(url);
+    }
+    super::work::publish_notification(cx, task, extra, None);
 }
 
 /// An agent making a worktree or workspace, or naming one it started in

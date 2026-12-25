@@ -45,10 +45,15 @@ static STARTING: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 
 static BUSY: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     // A prompt given on the command line: its turn ends first.
-    ["^Claude is working", "^Claude still runs background work"]
-        .iter()
-        .map(|pattern| Regex::new(pattern).unwrap())
-        .collect()
+    // A background conversation holding the session ends its turn first.
+    [
+        "^Claude is working",
+        "^Claude still runs background work",
+        "^The session's background conversation is working",
+    ]
+    .iter()
+    .map(|pattern| Regex::new(pattern).unwrap())
+    .collect()
 });
 
 pub fn auto_start_retry(reason: &str) -> AutoStartRetry {
@@ -280,8 +285,12 @@ mod tests {
             ),
             ("The pane now runs another session", Stop),
             (
-                "Conversation mode already owns this session in another pane",
+                "Conversation mode already owns this session in pane w1:p2; switch it back to the terminal there first",
                 Stop,
+            ),
+            (
+                "The session's background conversation is working; it is taken over once it is idle",
+                Busy,
             ),
             (
                 "The pane holder did not start; Claude was resumed in the terminal",

@@ -1204,3 +1204,30 @@ async fn a_message_sent_right_after_a_takeover_reaches_the_session_it_started() 
         );
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn takeover_keeps_a_busy_background_session_without_a_status_probe() {
+    let made = setup();
+    let terminal = made.fake.with(|state| state.pane.clone());
+    assert_eq!(to_conversation(&made).await["ok"], json!(true));
+    send(&made, "a long turn", None).await.unwrap();
+    made.holders.abort_all();
+    settle().await;
+    // Let the holder's grace expire, then show the same session in a new pane.
+    tokio::time::advance(std::time::Duration::from_secs(6)).await;
+    made.fake.with(|state| {
+        state.pane = terminal;
+        state.live.insert(made.fake.claude_pid);
+    });
+    assert_eq!(made.service.state(PANE)["status"], json!("working"));
+    let result = made
+        .service
+        .handover("w1:p2", "conversation", false, false, None, None, None)
+        .await;
+    assert_eq!(
+        result["reason"],
+        json!("The session's background conversation is working; it is taken over once it is idle")
+    );
+    assert_eq!(phase(&made.store, PANE).as_deref(), Some("conversation"));
+    assert_eq!(made.spawner.alive().len(), 1);
+}

@@ -962,6 +962,31 @@
   {
    "tool": "phone_install",
    "input": {
+    "apk_path": "/work/app/build/app-783fbfc.apk",
+    "notes": "Faster start\nNew settings page",
+    "commit": "783fbfc",
+    "repo": "/work/app"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "install",
+     "apk_path": "/work/app/build/app-783fbfc.apk",
+     "notes": "Faster start\nNew settings page",
+     "commit": "783fbfc",
+     "repo": "/work/app"
+    }
+   }
+  },
+  {
+   "tool": "phone_install",
+   "input": {
     "apk_path": "/x.apk",
     "wait": -1
    },
