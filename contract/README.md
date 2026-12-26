@@ -35,22 +35,46 @@ absent optional terminal server. A broken explicit socket or managed Herdr
 service still fails the check.
 
 The home bridge forwards [bridge.native](rpc/bridge.native/bridge.native.json) to
-the front. It takes no connection or pane. `list` returns the available driver
-choices and unarchived chat summaries. `folders` inspects a local directory
-and returns its parent and subdirectories. `create` takes an agent key and an
-absolute cwd and returns a new chat without starting a CLI. Other operations
-take that chat's `id`. `files` lists a directory, `preview` returns file text,
+the front. It takes no connection or pane. `list` returns driver choices,
+`worktrees` and unarchived `chats` in creation order. Each checkout has a
+canonical `workspace` root, `cwd`, default `agent` and nullable `branch` label.
+A workspace's main checkout has `workspace == cwd`. Group tabs by `cwd`.
+`folders` inspects a local directory and returns its parent and subdirectories.
+
+All three creation operations take an `agent` key and return a new chat state
+with its `checkout`. The first send starts the CLI.
+
+- `create` takes an absolute `cwd` and registers a main checkout if needed.
+- `create_worktree` takes a registered `workspace` and either a new `branch`
+  from its HEAD or an existing checkout `cwd` of the same Git repository.
+  The selected agent becomes the checkout default.
+- `create_tab` takes a registered checkout's `cwd`. Its agent selection applies
+  only to that chat.
+
+Other operations take the chat's `id`. `files` lists a directory, `preview` returns file text,
 `changes` lists Git entries, and `diff` returns the selected entry's patch.
 Paths are relative to the saved root. Diff requests use the entry's `kind`,
 `path` and optional `old_path`. Text or directory replies can be truncated.
 
-`send` takes text and a stable `message_id` for retries.
+`send` takes text and a stable `message_id` for retries. Text may be empty
+when `attachments` lists up to eight nonempty files as ordered `{name,size}`
+pairs. Each file is limited to 5 MiB and the whole message to 8 MiB of files.
+Concatenate the file bytes in order, sending chunks of at most 384 KiB.
+Every chunk carries `id`, `message_id`, decoded byte `offset` and base64 `data`.
+Use `attachment_chunk` for all but the last chunk and `send` for the last.
+Offset zero starts the batch. Retry from zero with the same message id.
+The front accepts four concurrent partial batches and expires them after
+two minutes of inactivity. Message retries must match the original text,
+filenames and file digests. `attachment` takes `id` and `attachment_id` and
+returns the saved image's `mime` and base64 `data` for that chat.
+
 `state` returns the status, prompts, revision and messages. With the previous
 `revision` and message count `since`, an unchanged reply has only
 `unchanged: true`. Otherwise replace the messages starting at the returned
 zero-based `from`. `answer` consumes a live `prompt_id` once, with a one-time
 approval, denial, dismissal or question answers. `interrupt` requests a stop.
-`archive` closes an idle chat and removes it from the list.
+`archive` closes an idle chat and removes it from the list. Its checkout,
+branch and files remain in place.
 
 ## Ranger tool paging
 

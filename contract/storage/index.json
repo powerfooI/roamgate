@@ -99,6 +99,20 @@
       "description": "Host-configured ACP adapters keyed by name, each with an absolute program and optional string args. Read at server startup.",
       "status": "inventoried"
     },
+    "data:local-workspaces.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/native/workspaces.rs"],
+      "format": "json",
+      "description": "Local checkouts in creation order. Each stores its canonical workspace and cwd, default agent and optional branch label. The root checkout is its own workspace.",
+      "status": "inventoried"
+    },
+    "data:local-attachments": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/native/attachments.rs"],
+      "format": "dir",
+      "description": "Private attachment bytes stored alongside local chat history. The chat stores the server-generated id, name, size, media type and digest.",
+      "status": "inventoried"
+    },
     "data:local-chats": {
       "kind": "data",
       "used_in": ["crates/roamgate/src/native.rs"],

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 struct Standard;
 impl AcpFlavor for Standard {
     const ID_PREFIX: &'static str = "local";
+    const NEGOTIATE_IMAGES: bool = true;
 }
 
 pub(super) struct Direct {
@@ -28,7 +29,7 @@ impl ProtocolDriver for Direct {
         &self.name
     }
     fn capabilities(&self) -> Value {
-        json!({"steer":false, "questions":false, "alwaysAllow":false, "models":false, "mcp":false})
+        json!({"steer":false,"questions":false,"alwaysAllow":false,"models":false,"mcp":false,"images":"base64"})
     }
     fn start_command(&self, options: &StartOptions) -> HolderStartCommand {
         let mut args = self.args.clone();
@@ -201,7 +202,13 @@ impl DriverCodec for Pi {
         vec![event(item)]
     }
     fn message(&mut self, message: &DriverMessage) -> Vec<String> {
-        vec![json!({"type":"prompt","id":message.uuid,"message":message.text}).to_string()]
+        let mut request = json!({"type":"prompt","id":message.uuid,"message":message.text});
+        if !message.images.is_empty() {
+            request["images"] = Value::Array(message.images.iter().map(|image|
+                json!({"type":"image","mimeType":image.media_type,"data":image.data})
+            ).collect());
+        }
+        vec![request.to_string()]
     }
     fn interrupt(&mut self, id: &str) -> Vec<String> {
         vec![json!({"type":"abort","id":id}).to_string()]

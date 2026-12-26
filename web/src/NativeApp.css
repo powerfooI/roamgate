@@ -7,7 +7,7 @@
   font-size: 14px;
 }
 .native-app button,
-.native-app a {
+.native-app .project-mode a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -22,9 +22,7 @@
   color: var(--text-strong);
   background: var(--panel-2);
 }
-.native-app h1,
-.native-app h2,
-.native-app p {
+.native-app :is(h1, h2, p):where(:not(.file-preview-markdown *)) {
   margin: 0;
 }
 .native-app h1,
@@ -32,7 +30,7 @@
 .native-app strong {
   color: var(--text-strong);
 }
-.native-app p {
+.native-app p:where(:not(.file-preview-markdown *)) {
   color: var(--muted);
   line-height: 1.55;
 }
@@ -154,7 +152,7 @@
   gap: 8px;
 }
 .project-group strong,
-.project-chat > span:not(.agent-icon),
+.native-tree > span:first-of-type,
 .project-header strong {
   flex: 1;
   white-space: nowrap;
@@ -169,24 +167,42 @@
 .project-group > svg {
   color: var(--muted);
 }
-.native-app .project-chat {
-  width: 100%;
-  padding: 9px 8px 9px 26px;
+.native-app .native-tree {
+  display: flex;
+  width: calc(100% - 13px);
+  margin: 3px 0 3px 13px;
+  padding: 8px 10px 8px 14px;
+  font-size: 13px;
   text-align: left;
-  border-color: transparent;
+  min-height: 38px;
+  border: 1px solid transparent;
   background: transparent;
-  line-height: 1.4;
+  color: var(--muted);
 }
-.project-chat:hover,
-.project-chat[aria-current] {
+.native-tree:hover {
   background: var(--panel-2);
 }
-.project-chat[aria-current] {
-  color: var(--text-strong);
-}
-.project-chat small {
-  font-size: 10px;
+.native-tree[aria-current] {
   color: var(--accent);
+  background: var(--accent-soft);
+}
+.native-tree small {
+  font-size: 11px;
+  color: var(--accent);
+}
+.native-tree .tab-count {
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  min-height: 20px;
+  border-radius: 6px;
+  padding: 0 5px;
+  background: var(--panel-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.native-tree[aria-current] .tab-count {
+  background: var(--accent-soft);
 }
 .project-sidebar i {
   width: 7px;
@@ -227,15 +243,123 @@
 .project-header small {
   color: var(--muted);
 }
-.project-agent {
+.native-path {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  min-width: 0;
+  gap: 8px;
+}
+.native-path svg {
+  color: var(--muted);
+  flex: none;
+}
+.native-path span {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+}
+.native-path span:last-child {
+  color: var(--muted);
+  font-weight: 500;
+}
+.native-tab-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--panel);
+}
+.native-tab-strip {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.native-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--border-soft);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.native-tab.selected {
+  background: var(--bg);
+  border-bottom-color: var(--accent);
+  color: var(--text-strong);
+}
+.native-tab button {
+  background: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font-size: 13px;
+}
+.native-tab .tab-pick {
+  height: 45px;
+  padding: 0 4px;
+}
+.native-tab .tab-pick > span:not(.agent-icon) {
+  max-width: clamp(112px, 17vw, 200px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.native-tab .tab-close {
+  color: var(--muted);
+  width: 26px;
+  height: 28px;
+}
+.native-tab .tab-close:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.native-tab-bar > button {
+  flex: none;
+  margin-left: 6px;
+}
+.native-tab i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.native-tab i.blocked {
+  background: #e7ac52;
+}
+.native-actions,
+.worktree-mode {
+  display: flex;
+  gap: 8px;
+}
+.native-actions .primary-btn {
+  flex: 1;
+}
+.native-actions .secondary-btn {
+  padding: 0 20px;
+}
+.worktree-mode {
+  margin-top: 18px;
+}
+.worktree-mode button {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 38px;
+  background: var(--panel);
+}
+.worktree-mode button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.local-projects p {
+  overflow-wrap: anywhere;
+}
+.local-projects .worktree-base {
+  font-size: 12px;
+  margin-top: 8px;
 }
 .project-start {
   display: flex;
@@ -289,7 +413,7 @@
 .local-cwd button.ghost {
   color: var(--accent);
 }
-.local-projects #project-folder {
+.local-projects :is(#project-folder, #worktree-branch) {
   width: 100%;
   padding: 13px;
 }
@@ -385,19 +509,22 @@
 .project-tabs {
   flex: none;
   justify-content: center;
-  border-bottom: 1px solid var(--border-soft);
-  gap: 20px;
+  gap: 3px;
+  background: var(--panel);
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
 }
 .project-tabs button {
   border: 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
+  padding: 6px 11px;
   background: transparent;
   color: var(--muted);
-  height: 43px;
+  font-size: 13px;
+  min-height: 30px;
 }
 .project-tabs button[aria-pressed="true"] {
-  border-color: var(--accent);
+  background: var(--panel-2);
   color: var(--accent);
 }
 .project-loading {
@@ -492,6 +619,7 @@
   }
   .project-header {
     padding: 6px 10px;
+    flex-wrap: wrap;
     gap: 6px;
     min-height: 50px;
   }
@@ -512,7 +640,7 @@
   .local-projects h1 {
     font-size: 25px;
   }
-  .local-projects #project-folder {
+  .local-projects :is(#project-folder, #worktree-branch) {
     font-size: 16px;
   }
   .local-cwd {
@@ -527,15 +655,38 @@
     font-size: 12px;
   }
   .project-tabs {
-    gap: 8px;
+    width: 100%;
+    gap: 0;
   }
-  .project-agent {
-    max-width: 40%;
+  .project-tabs button {
+    flex: 1;
+    min-height: 35px;
+  }
+  .native-tab-bar {
+    padding: 0 5px;
+  }
+  .native-tab-bar > button.ghost {
+    min-width: 41px;
+    min-height: 42px;
+    margin: 0;
+  }
+  .native-tab {
+    padding: 0 5px;
+  }
+  .native-tab .tab-close {
+    width: 32px;
+    height: 40px;
+  }
+  .native-tab .tab-pick > span:not(.agent-icon) {
+    max-width: 116px;
+  }
+  .native-path {
+    gap: 5px;
   }
   .project-files {
     padding: 0 12px;
   }
-  .project-sidebar .project-chat {
+  .project-sidebar .native-tree {
     min-height: 44px;
   }
 }

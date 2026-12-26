@@ -1,0 +1,118 @@
+name: native workspaces keep independent worktree tabs and Agent sessions without Herdr
+family: bridge
+tier: T1
+server:
+  herdr: false
+  fakes:
+    claude:
+      turns:
+        - - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "Replied in this tab",
+            }
+steps:
+  - sh: |
+      git init -q other && git init -q repo && cd repo && echo original > note && git add note && git commit -qm init &&
+      git worktree add -qb existing ../linked && echo local > note
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: create, agent: codex, cwd: "${ROOT}/repo" }
+    save: { main: /result/id, root: /result/cwd }
+  - call: bridge.native
+    params: { op: create_tab, agent: codex, cwd: "${ROOT}/other" }
+    error: { message: "{{contains:Unknown worktree}}" }
+  - call: bridge.native
+    params:
+      {
+        op: create_worktree,
+        workspace: "${root}",
+        cwd: "${ROOT}/other",
+        agent: claude,
+      }
+    error: { message: "{{contains:same repository}}" }
+  - call: bridge.native
+    params:
+      { op: create_worktree, workspace: "${root}", branch: "-f", agent: claude }
+    error: { message: "{{contains:Invalid branch name}}" }
+  - call: bridge.native
+    params:
+      {
+        op: create_worktree,
+        workspace: "${root}",
+        branch: feature/tabs,
+        agent: claude,
+      }
+    reply:
+      {
+        checkout: { workspace: "${root}", branch: feature/tabs, agent: claude },
+        messages: [],
+      }
+    save: { first: /result/id, child: /result/cwd }
+  - call: bridge.native
+    params:
+      {
+        op: create_worktree,
+        workspace: "${root}",
+        branch: feature-tabs,
+        agent: codex,
+      }
+    error: { message: "{{contains:already registered}}" }
+  - call: bridge.native
+    params: { op: create_tab, agent: codex, cwd: "${child}" }
+    reply: { checkout: { workspace: "${root}", agent: claude }, agent: codex }
+    save: { second: /result/id }
+  - call: bridge.native
+    params:
+      {
+        op: create_worktree,
+        workspace: "${root}",
+        agent: maki,
+        cwd: "${ROOT}/linked",
+      }
+    reply: { checkout: { workspace: "${root}", branch: existing, agent: maki } }
+    save: { sibling: /result/id }
+  - call: bridge.native
+    params: { op: preview, id: "${main}", path: note }
+    reply: { text: "local\n" }
+  - call: bridge.native
+    params: { op: preview, id: "${second}", path: note }
+    reply: { text: "original\n" }
+  - fake_calls: { program: claude, count: 0 }
+  - call: bridge.native
+    params: { op: send, id: "${first}", message_id: one, text: hello }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${first}" }
+    until: { status: idle }
+    reply:
+      {
+        messages:
+          [
+            { role: user, text: hello },
+            { role: assistant, text: Replied in this tab },
+          ],
+      }
+  - call: bridge.native
+    params: { op: state, id: "${second}" }
+    reply: { messages: [], status: stopped }
+  - call: bridge.native
+    params: { op: archive, id: "${sibling}" }
+    reply: { archived: true }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: list }
+    reply:
+      worktrees:
+        - { workspace: "${root}", cwd: "${root}", agent: codex }
+        - { workspace: "${root}", cwd: "${child}", agent: claude }
+        - { workspace: "${root}", branch: existing, agent: maki }
+      chats:
+        - { id: "${main}", cwd: "${root}" }
+        - { id: "${first}", cwd: "${child}" }
+        - { id: "${second}", cwd: "${child}" }
+  - sh: cd repo-feature-tabs && test "$(git branch --show-current)" = feature/tabs && test -d ../linked

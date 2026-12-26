@@ -6,23 +6,48 @@ A Web/PWA workspace for coding agents.
 
 ## Local chats
 
-The home page opens **Native Chat**. Choose **Open project**, browse folders on
-the Roamgate server, choose an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents)
-and open a chat. The first message starts the CLI. Enter inserts a newline.
-Ctrl+Enter or Command+Enter sends the message. Drafts stay in this browser tab.
+The home page opens **Native Chat**. Choose **New workspace**, browse to a
+trusted folder on the server, select an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents)
+and choose **Create workspace**. The folder appears as **Main checkout** with
+one chat tab. Sending the first message starts the agent in that folder.
 
-- **Projects** groups chats by folder. Use **+** to start another chat in
-  the same project, including with a different agent.
+- **Workspaces** lists the worktrees under each workspace. Select a worktree
+  to return to its tabs. The number beside it counts open chats.
+- To work on a separate branch, use the branch button next to the workspace
+  name. **New branch** creates a sibling directory from the workspace's
+  current commit, leaving uncommitted edits in place. **Link existing** adds
+  another checkout of the same repository. Both require Git checkout roots.
+  Choose a default agent for the worktree and its first tab.
+- Use **+** beside the tabs to start another chat. The worktree's agent is
+  preselected. You can choose a different one. Tabs share files and keep
+  separate conversations and drafts. Drafts stay in the current browser tab.
+  Enter inserts a newline. Ctrl+Enter or Command+Enter sends the message.
+- Paste a screenshot, drop files anywhere in the chat, or use **Attach files**.
+  On mobile, **Add images** opens the photo picker. Check thumbnails, open an
+  image at full size, or remove a file before sending. A message can contain
+  just attachments. You can attach up to eight nonempty files, 5 MiB each and
+  8 MiB in total. Unsent files stay in memory when you change chat tabs.
+  Choose them again after a page reload.
+- Roamgate sends PNG, JPEG, GIF and WebP images to agents with image input.
+  Other files and images for text-only agents are shared by local path. The
+  agent needs permission to read that path. Sent images remain viewable in
+  the chat. Archiving retains the local files with the chat history.
+- **Preview Markdown** shows how your draft will look before you send it.
+  Prompts and replies render headings, lists, tables and highlighted code.
+  Use **Show raw Markdown** to read the source or **Copy Markdown** to copy
+  it. **Wrap lines** changes how a code block fits on screen. **Copy code**
+  preserves its indentation and line breaks.
 - **Chat** lets you check progress, answer questions, approve a tool once,
   deny it or interrupt a turn. Wait for the turn to end before sending another
   message. You can close the browser and continue from another device.
-- **Files** previews project files. **Changes** shows Git changes and diffs.
-  Both views are read-only.
-- Archiving an idle chat stops its process and removes it from the list.
-  Its local record remains on disk.
+- **Files** and **Changes** show read-only file previews and Git diffs for
+  the selected worktree.
+- **Archive tab** stops an idle agent and closes the tab. Its local record,
+  branch and files stay on disk. The worktree remains available even after
+  you close its last tab.
 
 For the terminal features below, choose **Herdr**
-in the sidebar. **Native Chat** takes you back to your projects. Switching
+in the sidebar. **Native Chat** takes you back to your chats. Switching
 views leaves both the chat and terminal running. Each keeps its own history.
 
 ## Workspace, Tab, and Pane Navigation
