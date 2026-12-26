@@ -1,0 +1,41 @@
+{
+  "x-inventory": "native_chat",
+  "x-kind": "keyed",
+  "x-sent-by": ["crates/roamgate/src/native/stream.rs"],
+  "x-coalescing": "native-chat",
+  "x-status": "typed",
+  "type": "object",
+  "required": ["native_chat"],
+  "properties": {
+    "native_chat": {
+      "type": "object",
+      "required": [
+        "id",
+        "watch",
+        "revision",
+        "base",
+        "from",
+        "messages",
+        "prompts",
+        "status"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "agent": { "type": "string" },
+        "label": { "type": "string" },
+        "cwd": { "type": "string" },
+        "updated": { "type": "integer" },
+        "created": { "type": "integer" },
+        "title": { "type": ["string", "null"] },
+        "watch": { "type": "string" },
+        "revision": { "type": "string" },
+        "base": { "type": "string" },
+        "from": { "type": "integer", "minimum": 0 },
+        "append": { "type": "string" },
+        "messages": { "type": "array", "items": { "type": "object" } },
+        "prompts": { "type": "array", "items": { "type": "object" } },
+        "status": { "type": "string" }
+      }
+    }
+  }
+}

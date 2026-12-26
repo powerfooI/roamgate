@@ -86,17 +86,24 @@ the CLI pipes, a `ConversationSession`, and one-shot permission requests.
 The bridge has no pane id to resolve and cannot redirect input to the
 currently selected Herdr connection. Node pages route these calls home.
 
-The browser keeps a draft id until the server confirms the message. A retry
-with the same id and text returns the original acceptance. The browser polls
-with a revision and a message count. Unchanged replies omit the transcript,
-and changed replies include the current turn so streamed blocks can be corrected.
+The browser separates the editable draft from a per-chat send queue. A retry
+reuses the original message id. On reconnect, the browser checks accepted
+message ids before sending the next queued turn. A reload restores pending
+text and file names for manual recovery. It never replays an unconfirmed turn
+automatically after a page reload.
+
+The front pushes updates for the active chat over the authenticated browser
+socket. Each update includes the previous and next revisions and replaces
+the changed suffix or appends to a streaming text block. The browser
+resynchronizes on gaps and periodically checks the revision. Servers without
+watch support use state polling.
 
 The browser sends attachment bytes only on Send. The front buffers bounded
 chunks in memory by chat and message id. It publishes private files in
 `local-attachments/` under the data root and stores names, sizes, image
 types, random ids and digests in each user message. A chat can only fetch
 an image referenced in its own transcript. The front checks its type and
-digest on read. Polling carries metadata only. Codex, Claude Code, Pi, AGY
+digest on read. Chat updates carry metadata only. Codex, Claude Code, Pi, AGY
 and Maki take native image input. Generic ACP adapters use image blocks if
 the agent advertises `promptCapabilities.image`. Other attachments go to
 the agent as local file references.

@@ -4,13 +4,13 @@ mod attachments;
 mod direct;
 mod process;
 mod project;
+mod stream;
 mod workspaces;
 
 use workspaces::Checkout;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use roamgate_base::clock::SharedClock;
@@ -142,7 +142,7 @@ struct Pending {
 
 struct View {
     epoch: String,
-    revision: AtomicU64,
+    revision: tokio::sync::watch::Sender<u64>,
     record: Mutex<Record>,
     prompts: Mutex<BTreeMap<String, Pending>>,
     writer: Arc<BehindWriter>,
@@ -150,6 +150,10 @@ struct View {
 }
 
 impl View {
+    fn changed(&self) {
+        self.revision.send_modify(|version| *version += 1);
+    }
+
     fn save(self: &Arc<Self>) {
         let view = self.clone();
         self.writer.write(Box::new(move || {
@@ -179,7 +183,7 @@ impl View {
                 if !record.truncated {
                     record.truncated = true;
                     record.messages.push(json!({"role":"notice","text":"Output limit reached. Further output for this turn is hidden."}));
-                    self.revision.fetch_add(1, Ordering::Relaxed);
+                    self.changed();
                 }
                 if kind != "result" {
                     return;
@@ -248,10 +252,14 @@ impl View {
                 );
                 record.running = false;
             }
+            "status" => {
+                self.changed();
+                return;
+            }
             _ => return,
         }
         record.updated = self.clock.now();
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.changed();
         drop(record);
         if save {
             self.save();
@@ -269,7 +277,7 @@ impl View {
             .lock()
             .unwrap()
             .insert(id.clone(), Pending { card, answer });
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.changed();
         let result = tokio::select! {
             biased;
             _ = prompt.signal.cancelled() => None,
@@ -277,7 +285,7 @@ impl View {
             value = rx => value.ok(),
         };
         self.prompts.lock().unwrap().remove(&id);
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.changed();
         result
     }
 
@@ -327,7 +335,7 @@ impl Chat {
             .join(format!("{}.json", record.id));
         let view = Arc::new(View {
             epoch: random_uuid(),
-            revision: AtomicU64::new(1),
+            revision: tokio::sync::watch::Sender::new(1),
             record: Mutex::new(record),
             prompts: Mutex::default(),
             clock: clock.clone(),
@@ -383,7 +391,7 @@ impl Chat {
     }
 
     fn state(&self, args: &Value) -> Value {
-        let rev = self.view.revision.load(Ordering::Relaxed);
+        let rev = *self.view.revision.borrow();
         let mut value = self.summary();
         let stamp = format!(
             "{}-{rev}-{}",
@@ -495,7 +503,7 @@ impl Chat {
             r.running = true;
             r.output_bytes = 0;
             r.truncated = false;
-            self.view.revision.fetch_add(1, Ordering::Relaxed);
+            self.view.changed();
         }
         self.view.save();
         if let Err(error) = self.session.send(&prompt, images, Some(id.into())).await {

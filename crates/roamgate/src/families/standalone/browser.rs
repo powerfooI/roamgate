@@ -268,7 +268,14 @@ pub(crate) async fn bridge(
     Some(match method {
         "bridge.native" => match cx
             .peer
-            .reverse_call(method, params.clone(), Default::default())
+            .reverse_call(
+                method,
+                params.clone(),
+                roamgate_channel::protocol::Ctx {
+                    socket_id: Some(socket_id),
+                    ..Default::default()
+                },
+            )
             .await
         {
             Ok(result) => Reply::ok(result, "local-chat"),

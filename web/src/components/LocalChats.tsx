@@ -4,10 +4,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import {
+  ArrowDown,
   ArrowUp,
+  ListPlus,
   Pencil,
   Square,
   MessagesSquare,
@@ -15,8 +18,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { WorkspacePathInfo } from "../../../shared/workspacePath";
-import type { AgentQuestion } from "../../../shared/review";
-import { bridge } from "../api";
+
+import { LocalPending } from "./LocalPending";
+import { outboxFor, queueLimit, type Draft } from "./localOutbox";
 import { localChatDraftKey } from "../terminalComposer";
 import { messageUuid } from "../agentChat";
 import { roamgateSessionStorage } from "../browserStorage";
@@ -24,71 +28,21 @@ import { AgentPermissionCard } from "./AgentPermissionCard";
 import { LocalMarkdown, LocalMessage } from "./LocalMessage";
 import { filesFromTerminalDrop, isNativeFileDrag } from "../terminalFileDrop";
 import {
-  type ChatAttachment,
   AttachButton,
   DraftAttachments,
   attachmentError,
-  encodeAttachments,
 } from "./LocalAttachments";
 import { MarkdownIcon } from "./MarkdownIcon";
 import "./LocalChats.css";
 
-export type Agent = { id: string; label: string };
-export type Chat = {
-  id: string;
-  agent: string;
-  label: string;
-  cwd: string;
-  title: string | null;
-  updated: number;
-  status: string;
-};
-type Message = {
-  role: "user" | "assistant" | "notice" | "tool";
-  text: string;
-  id?: string;
-  error?: boolean;
-  attachments?: ChatAttachment[];
-};
-type Prompt = {
-  id: string;
-  tool: string;
-  input: unknown;
-  questions?: AgentQuestion[];
-  createdAt: string;
-  expiresAt?: string;
-};
-type State = Chat & {
-  revision: string;
-  from: number;
-  messages: Message[];
-  prompts: Prompt[];
-};
-export function call<T>(
-  op: string,
-  params: Record<string, unknown> = {},
-): Promise<T> {
-  return bridge.call(
-    "bridge.native",
-    { op, ...params },
-    op === "create_worktree"
-      ? 315000
-      : op === "send" && params.attachments
-        ? 120000
-        : undefined,
-  );
-}
-export function reason(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-function active(status: string) {
-  return ["working", "starting", "blocked"].includes(status);
-}
-export function statusText(chat: Chat) {
-  if (chat.status === "blocked") return "Needs you";
-  if (chat.status === "stopped") return chat.title ? "Stopped" : "Ready";
-  return chat.status[0].toUpperCase() + chat.status.slice(1);
-}
+import { active, call, reason, useChatFeed, type Chat } from "./localChatFeed";
+export {
+  call,
+  reason,
+  statusText,
+  type Agent,
+  type Chat,
+} from "./localChatFeed";
 
 export function FolderPicker({
   initial,
@@ -167,12 +121,13 @@ export function FolderPicker({
   );
 }
 
-type Draft = { id: string; text: string; files: File[] };
+const positions = new Map<string, number>();
 // File objects survive navigation between chat tabs, but are never written
 // to browser storage or sent to the server until the user presses Send.
 const pendingFiles = new Map<string, Draft>();
 export function forgetLocalFiles(key: string) {
   pendingFiles.delete(key);
+  positions.delete(key);
 }
 function draftOf(key: string): Draft {
   const pending = pendingFiles.get(key);
@@ -187,6 +142,20 @@ function draftOf(key: string): Draft {
   return { id: messageUuid(), text: "", files: [] };
 }
 
+function permissionSummary(input: unknown) {
+  if (typeof input === "string") return input;
+  if (
+    input &&
+    typeof input === "object" &&
+    "command" in input &&
+    typeof input.command === "string" &&
+    Object.keys(input).length === 1
+  ) {
+    return input.command;
+  }
+  return JSON.stringify(input, null, 2);
+}
+
 export function Conversation({
   chat,
   onChange,
@@ -196,36 +165,37 @@ export function Conversation({
 }) {
   const key = localChatDraftKey(chat.id);
   const [draft, setDraft] = useState(() => draftOf(key));
-  const [state, setState] = useState<State>();
+  const { state, ready, error: offline, sync } = useChatFeed(chat.id);
+  const box = outboxFor(chat.id);
+  const pending = useSyncExternalStore(box.subscribe, box.snapshot);
+  const visible = pending.filter(
+    (item) =>
+      !state?.messages.some((m) => m.role === "user" && m.id === item.id),
+  );
   const [preview, setPreview] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
-  const [offline, setOffline] = useState("");
-  const [refresh, update] = useState(0);
   const transcript = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const count = useRef(0);
-  const pollingActive = useRef(false);
-  const saved = useRef(draft);
-  const revision = useRef<string | null>(null);
+  const stick = useRef(!positions.has(key));
+  const [jump, setJump] = useState(!stick.current);
+  const restored = useRef(false);
+  const follow = () => {
+    stick.current = true;
+    setJump(false);
+    positions.delete(key);
+    const log = transcript.current!;
+    log.scrollTop = log.scrollHeight;
+  };
   const edit = useCallback(
     (text: string, files: File[] = []) => {
       const next = { id: messageUuid(), text, files };
       if (files.length) pendingFiles.set(key, next);
       else pendingFiles.delete(key);
       if (!text) setPreview(false);
-      saved.current = next;
+
       setDraft(next);
       try {
         if (text)
@@ -233,7 +203,7 @@ export function Conversation({
             key,
             JSON.stringify({
               text,
-              id: files.length ? messageUuid() : next.id,
+              id: next.id,
             }),
           );
         else roamgateSessionStorage.removeItem(key, true);
@@ -244,7 +214,7 @@ export function Conversation({
     [key],
   );
   function add(files: File[]) {
-    if (busy || !files.length) return;
+    if (!files.length) return;
     const all = [...draft.files, ...files];
     const issue = attachmentError(all);
     setError(issue);
@@ -253,54 +223,40 @@ export function Conversation({
     editor.current?.focus();
   }
   useEffect(() => {
-    let live = true;
-    let timer: number;
-    const poll = async () => {
-      let delay = 2200;
-      try {
-        const next = await call<State | { unchanged: true }>("state", {
-          revision: revision.current ?? undefined,
-          id: chat.id,
-          since: count.current,
-        });
-        if (!live) return;
-        setOffline("");
-        if (!("unchanged" in next)) {
-          revision.current = next.revision;
-          pollingActive.current = active(next.status);
-          count.current = next.from + next.messages.length;
-          setState((prev) => ({
-            ...next,
-            messages: [
-              ...(prev?.messages.slice(0, next.from) ?? []),
-              ...next.messages,
-            ],
-          }));
-          if (
-            next.messages.some(
-              (m) => m.role === "user" && m.id === saved.current.id,
-            )
-          )
-            edit("");
-        }
-        if (pollingActive.current) delay = 500;
-      } catch (err) {
-        if (live) setOffline(reason(err));
-      }
-      if (live) timer = window.setTimeout(poll, document.hidden ? 8000 : delay);
+    if (!state || !ready) return;
+
+    box.advance(state, () => {
+      sync();
+      onChange();
+    });
+  }, [box, state, ready, pending, sync, onChange]);
+
+  useLayoutEffect(() => {
+    if (!state || restored.current) return;
+    restored.current = true;
+    // Reconcile drafts left behind by pre-outbox clients on the first read.
+    if (state.messages.some((m) => m.role === "user" && m.id === draft.id))
+      edit("");
+    const el = transcript.current!;
+    el.scrollTop = positions.get(key) ?? el.scrollHeight;
+  }, [state, key, draft.id, edit]);
+  useLayoutEffect(() => {
+    const el = editor.current;
+    if (!el || preview) return;
+    const resize = () => {
+      el.style.height = "auto";
+      el.style.height = el.scrollHeight + "px";
     };
-    void poll();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [chat.id, refresh, edit]);
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [draft.text, preview]);
   useLayoutEffect(() => {
     const el = transcript.current!;
     const follow = () => {
       if (stick.current) el.scrollTop = el.scrollHeight;
     };
-    // Toolbars, diagrams and images can change height after the poll renders.
+    // Toolbars, diagrams and images can change height after rendering.
     const observer = new ResizeObserver(follow);
     observer.observe(el);
     observer.observe(messages.current!);
@@ -311,20 +267,9 @@ export function Conversation({
     setError("");
     setBusy(true);
     try {
-      if (op === "send" && draft.files.length) {
-        setProgress(0);
-        Object.assign(
-          extra,
-          await encodeAttachments(draft.files, chat.id, draft.id, setProgress),
-        );
-      }
       await call(op, { id: chat.id, ...extra });
       onChange();
-      if (op === "send") {
-        if (mounted.current && saved.current.id === extra.message_id) edit("");
-        stick.current = true;
-      }
-      update((n) => n + 1);
+      sync();
     } catch (err) {
       setError(reason(err));
     } finally {
@@ -333,16 +278,13 @@ export function Conversation({
   };
   const working = active(state?.status ?? "");
   const hasContent = !!draft.text.trim() || draft.files.length > 0;
+  const queueing = working || pending.length > 0 || !ready;
   const send = () => {
-    if (
-      state &&
-      hasContent &&
-      !busy &&
-      !working &&
-      !offline &&
-      bridge.status === "connected"
-    )
-      void run("send", { text: draft.text, message_id: draft.id });
+    if (!hasContent || !state || !box.enqueue(draft)) return;
+    setError("");
+    edit("");
+    follow();
+    editor.current?.focus();
   };
   const prompt = state?.prompts[0];
   return (
@@ -351,8 +293,8 @@ export function Conversation({
       onDragOver={(event) => {
         if (!isNativeFileDrag(event.dataTransfer)) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = busy ? "none" : "copy";
-        setDragging(!busy);
+        event.dataTransfer.dropEffect = "copy";
+        setDragging(true);
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
@@ -368,42 +310,79 @@ export function Conversation({
         else add(files);
       }}
     >
-      <div
-        className="local-chat-log"
-        ref={transcript}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
-        }}
-      >
-        {!state && !offline && <p role="status">Loading conversation...</p>}
-        {state && !state.messages.length ? (
-          <div className="local-chat-empty">
-            <MessagesSquare size={28} />
-            <h2>What would you like to work on?</h2>
-            <p>Your first message starts {chat.label} in this folder.</p>
+      <div className="local-history">
+        <div
+          className="local-chat-log"
+          ref={transcript}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (!restored.current) return;
+            stick.current =
+              el.scrollHeight - el.clientHeight - el.scrollTop < 50;
+            setJump(!stick.current);
+            if (stick.current) positions.delete(key);
+            else positions.set(key, el.scrollTop);
+          }}
+        >
+          {!state && !offline && <p role="status">Loading conversation...</p>}
+          {state && !state.messages.length && !visible.length ? (
+            <div className="local-chat-empty">
+              <MessagesSquare size={28} />
+              <h2>What would you like to work on?</h2>
+              <p>Your first message starts {chat.label} in this folder.</p>
+            </div>
+          ) : null}
+          <div ref={messages}>
+            {state?.messages.map((m, i) =>
+              m.role === "assistant" || m.role === "user" ? (
+                <LocalMessage
+                  key={m.id ?? i}
+                  chat={chat.id}
+                  attachments={m.attachments}
+                  user={m.role === "user"}
+                  agent={chat.agent}
+                  label={chat.label}
+                  text={m.text}
+                />
+              ) : (
+                <div className={"local-line is-" + m.role} key={i}>
+                  {m.text}
+                  {m.error ? " (failed)" : null}
+                </div>
+              ),
+            )}
+            {state &&
+              visible.map((item, i) => (
+                <LocalPending
+                  key={item.id}
+                  item={item}
+                  first={i === 0}
+                  ready={ready}
+                  canEdit={!draft.text && !draft.files.length}
+                  edit={() => {
+                    box.remove(item.id);
+                    edit(item.text, item.files);
+                    if (item.files.length < item.names.length)
+                      setError("Reattach files: " + item.names.join(", "));
+                    editor.current?.focus();
+                  }}
+                  remove={() => box.remove(item.id)}
+                  retry={() => box.retry(item)}
+                />
+              ))}
           </div>
-        ) : null}
-        <div ref={messages}>
-          {state?.messages.map((m, i) =>
-            m.role === "assistant" || m.role === "user" ? (
-              <LocalMessage
-                key={m.id ?? i}
-                chat={chat.id}
-                attachments={m.attachments}
-                user={m.role === "user"}
-                agent={chat.agent}
-                label={chat.label}
-                text={m.text}
-              />
-            ) : (
-              <div className={"local-line is-" + m.role} key={i}>
-                {m.text}
-                {m.error ? " (failed)" : null}
-              </div>
-            ),
-          )}
         </div>
+        {jump && (
+          <button
+            type="button"
+            className="local-jump"
+            title="Jump to latest"
+            aria-label="Jump to latest"
+            onClick={follow}
+          >
+            <ArrowDown size={18} />
+          </button>
+        )}
       </div>
       {offline || error ? <p role="alert">{offline || error}</p> : null}
       {prompt ? (
@@ -416,10 +395,7 @@ export function Conversation({
             agent: chat.label,
             canAlways: false,
             noTerminal: true,
-            summary:
-              typeof prompt.input === "string"
-                ? prompt.input
-                : JSON.stringify(prompt.input, null, 2),
+            summary: permissionSummary(prompt.input),
           }}
           onAnswer={(answer) => run("answer", { prompt_id: prompt.id, answer })}
         />
@@ -446,7 +422,7 @@ export function Conversation({
         {!!draft.files.length && (
           <DraftAttachments
             files={draft.files}
-            disabled={busy}
+            disabled={false}
             remove={(index) => {
               setError("");
               edit(
@@ -468,8 +444,7 @@ export function Conversation({
         <textarea
           ref={editor}
           hidden={preview}
-          rows={2}
-          readOnly={busy && !!draft.files.length}
+          rows={1}
           aria-label="Message"
           placeholder="Write a message..."
           value={draft.text}
@@ -486,12 +461,7 @@ export function Conversation({
           }}
         />
         <div className="local-compose-actions">
-          <AttachButton add={add} disabled={busy} />
-          {busy && draft.files.length > 0 && (
-            <small role="status">
-              {progress ? "Sending " + progress + "%" : "Sending..."}
-            </small>
-          )}
+          <AttachButton add={add} disabled={false} />
           {draft.text.trim() && (
             <button
               type="button"
@@ -507,28 +477,34 @@ export function Conversation({
               {preview ? <Pencil size={16} /> : <MarkdownIcon />}
             </button>
           )}
-          {working ? (
-            <button
-              type="button"
-              key="stop"
-              className="secondary-btn"
-              title="Interrupt"
-              disabled={busy}
-              onClick={() => void run("interrupt")}
-            >
-              <Square size={15} />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              key="send"
-              className="primary-btn"
-              title="Send"
-              disabled={busy || !state || !!offline || !hasContent}
-            >
-              <ArrowUp size={18} />
-            </button>
-          )}
+          <div className="local-submit">
+            {pending.length >= queueLimit && (
+              <small role="status">Queue full</small>
+            )}
+            {working && (
+              <button
+                type="button"
+                className="secondary-btn"
+                title="Interrupt"
+                aria-label="Interrupt"
+                disabled={busy || !ready}
+                onClick={() => void run("interrupt")}
+              >
+                <Square size={15} />
+              </button>
+            )}
+            {(!working || hasContent) && (
+              <button
+                type="submit"
+                className="primary-btn"
+                title={queueing ? "Queue message" : "Send"}
+                aria-label={queueing ? "Queue message" : "Send"}
+                disabled={!state || !hasContent || pending.length >= queueLimit}
+              >
+                {queueing ? <ListPlus size={19} /> : <ArrowUp size={18} />}
+              </button>
+            )}
+          </div>
         </div>
       </form>
     </section>

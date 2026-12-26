@@ -27,6 +27,11 @@ import {
   type Agent,
   type Chat,
 } from "./components/LocalChats";
+import {
+  clearOutbox,
+  resumeBackgroundChats,
+  outboxFor,
+} from "./components/localOutbox";
 import { ProjectFiles } from "./components/ProjectFiles";
 import {
   NativeWorkspaceForm,
@@ -161,6 +166,7 @@ export default function NativeApp() {
         const next = await call<Catalog>("list");
         if (live) {
           setCatalog(next);
+          resumeBackgroundChats(next.chats);
           setIssue("");
         }
       } catch (err) {
@@ -246,7 +252,9 @@ export default function NativeApp() {
     if (
       !tree ||
       !window.confirm(
-        "Stop this agent and archive this tab? The worktree and files will stay in place.",
+        outboxFor(current.id).snapshot().length
+          ? "Archive this tab and discard its pending messages? The worktree and files will stay in place."
+          : "Stop this agent and archive this tab? The worktree and files will stay in place.",
       )
     )
       return;
@@ -254,6 +262,7 @@ export default function NativeApp() {
     const adjacent = tabs[index + 1] ?? tabs[index - 1];
     try {
       await call("archive", { id: current.id });
+      clearOutbox(localChatDraftKey(current.id));
       forgetLocalFiles(localChatDraftKey(current.id));
       try {
         roamgateSessionStorage.removeItem(localChatDraftKey(current.id), true);

@@ -6,6 +6,14 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.151
+
+inventory: 519bcb4aae31c7aca0229a701e7649282ddede2533af0a4bc75a9c73581af576
+
+- `bridge.native` adds an optional socket watch to `state` and an `unwatch`
+  operation. The front pushes revision-based `native_chat` updates to that
+  socket while it watches the chat.
+
 ## 1.150
 
 inventory: 3a98a632ca77643c1bbe7aba363b5e31f1094ad2cfd207f25ec6158da3b77b7a

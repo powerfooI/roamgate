@@ -76,6 +76,15 @@ approval, denial, dismissal or question answers. `interrupt` requests a stop.
 `archive` closes an idle chat and removes it from the list. Its checkout,
 branch and files remain in place.
 
+A browser may include a unique string `watch` in `state`. The echo confirms a
+subscription to [native_chat](push/native_chat.json) for that socket. A new
+watch replaces the previous one. Closing the socket or calling `unwatch` with
+the matching token ends it. The receiver checks the chat id, watch token and
+`base` revision. Replace the suffix at `from` with `messages`. An optional
+`append` extends the assistant text at `from - 1`. Apply both changes together
+and advance to `revision`. On a gap, reconnect or coalesced update, read
+`state` again with the previous turn's starting index as `since`.
+
 ## Ranger tool paging
 
 `tools/catalog.json` is the canonical Ranger tool schema and paging guidance.
