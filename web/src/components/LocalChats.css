@@ -4,8 +4,14 @@
   display: flex;
   flex-direction: column;
 }
-.local-chat-log {
+.local-history {
   flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.local-chat-log {
+  height: 100%;
+  box-sizing: border-box;
   min-height: 0;
   overflow: auto;
   padding: 18px 24px;
@@ -62,6 +68,10 @@
   min-width: 0;
   width: 100%;
   resize: none;
+  box-sizing: border-box;
+  min-height: 3.1em;
+  max-height: min(8lh, 28dvh);
+  overflow-y: auto;
   background: none;
   border: 0;
   box-shadow: none;
@@ -75,8 +85,59 @@
   align-items: center;
   gap: 4px;
 }
-.local-compose-actions button:last-child {
+.local-submit {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.native-app .local-jump {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 12px #0002;
+}
+.local-delivery {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.local-delivery > span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.local-delivery > span svg {
+  flex: none;
+}
+.failed .local-delivery > span {
+  color: var(--danger-text);
+}
+.local-pending .local-draft-files {
+  margin-bottom: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sending .local-delivery > span svg {
+    animation: local-sending 1s linear infinite;
+  }
+}
+@keyframes local-sending {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .local-compose-actions small {
   color: var(--muted);
@@ -130,5 +191,30 @@
   .local-compose-actions button {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+@media (max-height: 600px) {
+  .local-composer {
+    padding: 6px 8px;
+    margin-block: 4px calc(4px + env(safe-area-inset-bottom));
+    gap: 2px;
+    max-height: 42dvh;
+  }
+  .local-composer textarea {
+    min-height: 1.55em;
+    max-height: 16dvh;
+  }
+  .local-conversation > .agent-permission {
+    gap: 4px;
+    max-height: max(110px, 35%);
+    padding: 6px 8px;
+  }
+  .local-conversation .agent-permission-summary {
+    min-height: 1.4em;
+    flex: none;
+    max-height: 4em;
+  }
+  .local-chat-log {
+    padding-block: 6px;
   }
 }

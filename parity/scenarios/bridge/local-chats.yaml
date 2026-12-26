@@ -89,7 +89,18 @@ steps:
     error: { message: invalid file explorer path }
   - fake_calls: { program: codex, argv_match: "^app-server", count: 0 }
   - call: bridge.native
+    params: { op: state, id: "${chat}", watch: first-view }
+    reply: { watch: first-view, messages: [] }
+    save: { base: /result/revision }
+  - call: bridge.native
     params: { op: send, id: "${chat}", message_id: first, text: run }
+    reply: { ok: true }
+  - expect_push: native_chat
+    message:
+      native_chat:
+        { id: "${chat}", watch: first-view, base: "${base}", from: 0 }
+  - call: bridge.native
+    params: { op: unwatch, id: "${chat}", watch: first-view }
     reply: { ok: true }
   - call: bridge.native
     params: { op: send, id: "${chat}", message_id: first, text: different }

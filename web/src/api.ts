@@ -631,6 +631,7 @@ export class Bridge {
   private mrReviewsHandlers = new Set<(push: MrReviewsPush) => void>();
   private forgeCacheHandlers = new Set<(push: MrCachePush) => void>();
   private workHandlers = new Set<(push: WorkPush) => void>();
+  private nativeChatHandlers = new Set<(push: unknown) => void>();
   private nodeOutboxHandlers = new Set<(push: unknown) => void>();
   private forwardsHandlers = new Set<(forwards: ForwardRecord[]) => void>();
   private reviewHandlers = new Set<(push: ReviewPush) => void>();
@@ -1324,6 +1325,7 @@ export class Bridge {
     const hasSessionAccounts = owns("session_accounts");
     const hasMrReviews = owns("mr_reviews");
     const hasWork = owns("work");
+    const hasNativeChat = owns("native_chat");
     const hasNodeOutbox = owns("node_outbox");
     const hasForgeCache = owns("forge_cache");
     const hasForwards = owns("forwards");
@@ -1345,6 +1347,7 @@ export class Bridge {
       hasSessionAccounts,
       hasMrReviews,
       hasWork,
+      hasNativeChat,
       hasNodeOutbox,
       hasForgeCache,
       hasForwards,
@@ -1651,6 +1654,11 @@ export class Bridge {
       // Server-wide: the Work board, whichever connection this page shows.
       const push = parseWorkPush(msg.work);
       if (push) this.workHandlers.forEach((handler) => handler(push));
+      return;
+    }
+
+    if (hasNativeChat) {
+      this.nativeChatHandlers.forEach((handler) => handler(msg.native_chat));
       return;
     }
 
@@ -1986,6 +1994,11 @@ export class Bridge {
   }
 
   /** On a node's socket: its outbox of writes for its home changed. */
+  onNativeChat(cb: (push: unknown) => void): () => void {
+    this.nativeChatHandlers.add(cb);
+    return () => this.nativeChatHandlers.delete(cb);
+  }
+
   onNodeOutbox(cb: (push: unknown) => void): () => void {
     this.nodeOutboxHandlers.add(cb);
     return () => this.nodeOutboxHandlers.delete(cb);

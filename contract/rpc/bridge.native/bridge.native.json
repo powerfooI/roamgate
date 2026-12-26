@@ -14,6 +14,7 @@
           "create_tab",
           "create_worktree",
           "state",
+          "unwatch",
           "send",
           "interrupt",
           "answer",
@@ -40,6 +41,11 @@
       },
       "cwd": {
         "type": "string"
+      },
+      "watch": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
       },
       "message_id": {
         "type": "string"
@@ -104,6 +110,9 @@
     "type": "object",
     "properties": {
       "id": {
+        "type": "string"
+      },
+      "watch": {
         "type": "string"
       },
       "worktrees": {

@@ -483,9 +483,11 @@ pub async fn run(args: &[String], overrides: BTreeMap<String, String>) -> u8 {
     let setup = CoreSetup {
         local_chats: {
             let chats = chats.clone();
-            Arc::new(move |args| {
+            let sockets = sockets.clone();
+            Arc::new(move |args, socket| {
                 let chats = chats.clone();
-                Box::pin(async move { chats.call(args).await })
+                let sockets = sockets.clone();
+                Box::pin(async move { chats.browser_call(args, socket, sockets).await })
             })
         },
         test_clock: virtual_clock

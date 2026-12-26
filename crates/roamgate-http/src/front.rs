@@ -82,6 +82,8 @@ struct SocketEntry {
     flow: bool,
     /// Its lines in record mode.
     recorded: Option<RecordedSocket>,
+    // Dropping the sender cancels the subscription on close or replacement.
+    chat: Option<(String, tokio::sync::oneshot::Sender<()>)>,
 }
 
 /// The browser sockets, shared with the core's handler, and the recorder
@@ -170,6 +172,30 @@ impl Sockets {
         }
     }
 
+    /// One visible Native Chat per authenticated browser socket.
+    pub fn watch_chat(
+        &self,
+        socket_id: u64,
+        token: String,
+    ) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let mut sockets = self.0.lock().unwrap();
+        let entry = sockets.get_mut(&socket_id).filter(|s| s.flow)?;
+        let (stop, closed) = tokio::sync::oneshot::channel();
+        entry.chat = Some((token, stop));
+        Some(closed)
+    }
+
+    pub fn unwatch_chat(&self, socket_id: u64, token: &str) {
+        if let Some(entry) = self.0.lock().unwrap().get_mut(&socket_id)
+            && entry
+                .chat
+                .as_ref()
+                .is_some_and(|(current, _)| current == token)
+        {
+            entry.chat = None;
+        }
+    }
+
     fn open(&self, socket_id: u64, handle: SocketHandle) {
         let mut sockets = self.0.lock().unwrap();
         if let Some(entry) = sockets.get_mut(&socket_id) {
@@ -205,6 +231,7 @@ pub type SessionCookie = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub type LocalChats = Arc<
     dyn Fn(
             Value,
+            Option<u64>,
         )
             -> roamgate_channel::peer::BoxFuture<Result<Value, roamgate_channel::protocol::RpcError>>
         + Send
@@ -237,7 +264,7 @@ impl Handler for FrontHandler {
     ) -> roamgate_channel::peer::BoxFuture<Result<Value, roamgate_channel::protocol::RpcError>>
     {
         if target == "bridge.native" {
-            return (self.local_chats)(_args);
+            return (self.local_chats)(_args, _ctx.socket_id);
         }
         let exit = (target == "server.scheduleExit").then(|| self.schedule_exit.clone());
         let cookie = (target == "voice.session_cookie").then(|| self.session_cookie.clone());
@@ -696,6 +723,7 @@ impl Front {
                 session,
                 flow: parts.uri.path() == "/ws",
                 recorded: recorded.clone(),
+                chat: None,
             },
         );
         let open = WsOpen {

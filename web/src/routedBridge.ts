@@ -165,6 +165,7 @@ export class RoutedBridge {
   >();
   private popupHandlers = new Set<(popup: PopupStatePush) => void>();
   private uiSettingsHandlers = new Set<(push: UiSettingPush) => void>();
+  private nativeChatHandlers = new Set<(push: unknown) => void>();
   private workspaceTreeHandlers = new Set<(tree: unknown) => void>();
   private accountUsageHandlers = new Set<(push: unknown) => void>();
   private sessionAccountsHandlers = new Set<(push: unknown) => void>();
@@ -817,6 +818,11 @@ export class RoutedBridge {
     return () => this.workHandlers.delete(cb);
   }
 
+  onNativeChat(cb: (push: unknown) => void): () => void {
+    this.nativeChatHandlers.add(cb);
+    return () => this.nativeChatHandlers.delete(cb);
+  }
+
   onWorkspaceTree(cb: (tree: unknown) => void): () => void {
     this.workspaceTreeHandlers.add(cb);
     return () => this.workspaceTreeHandlers.delete(cb);
@@ -1228,6 +1234,7 @@ export class RoutedBridge {
     socket.onForgeCache(shared(this.forgeCacheHandlers));
     socket.onMrReviews(shared(this.mrReviewsHandlers));
     socket.onWork(shared(this.workHandlers));
+    socket.onNativeChat(shared(this.nativeChatHandlers));
     socket.onWorkspaceTree(shared(this.workspaceTreeHandlers));
     socket.onAccountUsage(shared(this.accountUsageHandlers));
     socket.onSessionAccounts(shared(this.sessionAccountsHandlers));

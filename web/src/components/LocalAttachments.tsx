@@ -148,7 +148,7 @@ export function DraftAttachments({
   disabled,
 }: {
   files: File[];
-  remove: (index: number) => void;
+  remove?: (index: number) => void;
   disabled: boolean;
 }) {
   return (
@@ -157,16 +157,18 @@ export function DraftAttachments({
         <div key={index + "-" + file.name} className="local-file">
           <DraftIcon file={file} />
           <FileInfo file={file} />
-          <button
-            type="button"
-            title={"Remove " + file.name}
-            aria-label={"Remove " + file.name}
-            className="ghost"
-            disabled={disabled}
-            onClick={() => remove(index)}
-          >
-            <X size={15} />
-          </button>
+          {remove && (
+            <button
+              type="button"
+              title={"Remove " + file.name}
+              aria-label={"Remove " + file.name}
+              className="ghost"
+              disabled={disabled}
+              onClick={() => remove(index)}
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       ))}
     </div>

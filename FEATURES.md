@@ -22,6 +22,13 @@ one chat tab. Sending the first message starts the agent in that folder.
   preselected. You can choose a different one. Tabs share files and keep
   separate conversations and drafts. Drafts stay in the current browser tab.
   Enter inserts a newline. Ctrl+Enter or Command+Enter sends the message.
+- Sending clears the editor immediately. Use **Queue message** while the
+  agent is working or the connection is down. Up to eight pending messages
+  per chat run in order when connected and idle. You can edit or remove
+  queued messages. A failed send pauses the queue until you retry or remove it.
+  After a reload, check any unconfirmed messages before retrying them.
+- Switching tabs or opening **Changes** preserves your reading position.
+  Use **Jump to latest** to resume following replies.
 - Paste a screenshot, drop files anywhere in the chat, or use **Attach files**.
   On mobile, **Add images** opens the photo picker. Check thumbnails, open an
   image at full size, or remove a file before sending. A message can contain
