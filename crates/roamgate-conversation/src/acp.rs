@@ -12,8 +12,9 @@ use roamgate_agents::obj;
 use serde_json::{Value, json};
 
 use crate::driver::{
-    BoxFuture, CodecHints, DriverCodec, DriverEvent, DriverMessage, HolderStartCommand, InputKind,
-    ModelContext, ModelDriver, ModelSet, Object, StartOptions, UNNAMED_SESSION_ID, WrittenMessage,
+    BoxFuture, CodecHints, ControlAnswer, DriverCodec, DriverEvent, DriverMessage,
+    HolderStartCommand, InputKind, ModelContext, ModelDriver, ModelSet, Object, StartOptions,
+    UNNAMED_SESSION_ID, WrittenMessage,
 };
 use crate::reviewer::ReviewClass;
 
@@ -36,6 +37,9 @@ pub trait AcpFlavor: Clone + std::fmt::Debug + Default + Send + 'static {
     /// Generic adapters can take a local file reference if the agent did
     /// not advertise image input in its initialize response.
     const NEGOTIATE_IMAGES: bool = false;
+    /// The local picker reads configOptions directly, including options
+    /// whose values depend on which model is active.
+    const LIVE_CONFIG: bool = false;
     /// The mode where the agent goes on by itself and what it still asks
     /// is reviewed first ([`crate::reviewer`]); None: no such mode.
     const REVIEWED_MODE: Option<&'static str> = None;
@@ -604,6 +608,9 @@ pub struct AcpCodec<F: AcpFlavor> {
     /// (`configOptions`): listing them sets that option to its current
     /// value, whatever method switches the model (AGY's `session/set_model`).
     config_models: bool,
+    config: Option<ControlAnswer>,
+    waiting_config: Vec<String>,
+    plan_request: Option<String>,
     /// `initialize` said the agent takes its subagents' messages
     /// ([`AcpFlavor::NAMESPACE`]).
     task_control: bool,
@@ -782,6 +789,36 @@ impl<F: AcpFlavor> AcpCodec<F> {
         current
     }
 
+    fn update_config(&mut self, result: &Obj) {
+        if F::LIVE_CONFIG
+            && let Some(options) = result.get("configOptions").filter(|v| v.is_array())
+        {
+            self.config = Some(ControlAnswer {
+                response: Some(obj! {"configOptions" => options.clone()}),
+                error: None,
+            });
+        }
+    }
+
+    fn finish_config(&mut self, error: Option<String>) -> Vec<DriverEvent> {
+        if !F::LIVE_CONFIG {
+            return vec![];
+        }
+        let answer = self.config.get_or_insert(ControlAnswer {
+            error,
+            response: None,
+        });
+        self.waiting_config
+            .drain(..)
+            .map(|id| {
+                obj! {
+                    "kind" => "control_response", "request_id" => id,
+                    "response" => answer.response.clone(), "error" => answer.error.clone(),
+                }
+            })
+            .collect()
+    }
+
     fn handle_session_ready(&mut self, result: &Obj) -> Vec<DriverEvent> {
         if let Some(id) = result
             .get("sessionId")
@@ -844,7 +881,10 @@ impl<F: AcpFlavor> AcpCodec<F> {
         if let Some(model) = model {
             init.insert("model".into(), Value::String(model));
         }
-        vec![init]
+        self.update_config(result);
+        let mut events = vec![init];
+        events.extend(self.finish_config(None));
+        events
     }
 
     fn handle_update(&mut self, update: &Obj) -> Vec<DriverEvent> {
@@ -997,6 +1037,7 @@ impl<F: AcpFlavor> AcpCodec<F> {
                 }
             }
             "config_option_update" | "current_mode_update" => {
+                self.update_config(update);
                 if let Some((current, offered)) = config_model(update) {
                     if !offered.is_empty() {
                         self.available_models = offered;
@@ -1125,6 +1166,9 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         self.initialized = false;
         self.session_ready = false;
         self.deferred_requests.clear();
+        self.config = None;
+        self.waiting_config.clear();
+        self.plan_request = None;
         vec![line(json!({
             "jsonrpc": "2.0",
             "id": INIT_REQUEST_ID,
@@ -1273,7 +1317,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             if let Some(res) = result {
                 return self.handle_session_ready(res);
             }
-            return Vec::new();
+            return self.finish_config(error.map(control_error_text));
         }
 
         if self.active_prompt_id.as_deref() == Some(req_id.as_str()) {
@@ -1340,7 +1384,36 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         }
 
         // Control request responses (e.g. session/set_model).
+        // Kimi Code 2.4 may report "default" on session/load while it
+        // has actually restored Plan. Accept only its explicit confirmation
+        // of *this* request, never a generic JSON-RPC internal error.
+        if self.plan_request.as_deref() == Some(req_id.as_str()) {
+            self.plan_request = None;
+            if let Some(failure) = error
+                && failure.get("code").and_then(Value::as_i64) == Some(-32603)
+                && failure
+                    .get("data")
+                    .and_then(|d| d.get("details"))
+                    .and_then(Value::as_str)
+                    == Some("Already in plan mode")
+                && let Some(mode) = self
+                    .config
+                    .as_mut()
+                    .and_then(|c| c.response.as_mut())
+                    .and_then(|config| config.get_mut("configOptions"))
+                    .and_then(Value::as_array_mut)
+                    .and_then(|options| options.iter_mut().find(|row| row["id"] == "mode"))
+            {
+                mode["currentValue"] = json!("plan");
+                return vec![obj! {"kind" => "control_response", "request_id" => req_id}];
+            }
+        }
         let err_msg = error.map(control_error_text);
+        if error.is_none()
+            && let Some(data) = result
+        {
+            self.update_config(data);
+        }
         let mut resp = result.cloned();
         // A refusal's JSON-RPC code, for who tells one apart (maki's
         // -32002 for a subagent it has not heard from yet).
@@ -1575,6 +1648,14 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         }))]
     }
 
+    fn cached_control(&self, kind: &str) -> Option<ControlAnswer> {
+        if kind == "get_config_options" {
+            self.config.clone()
+        } else {
+            None
+        }
+    }
+
     fn request(&mut self, kind: &str, params: &Object, request_id: &str) -> Option<Vec<String>> {
         if !self.session_ready && needs_session(kind) {
             self.deferred_requests
@@ -1582,6 +1663,21 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             return Some(Vec::new());
         }
         match kind {
+            "get_config_options" if F::LIVE_CONFIG => {
+                self.waiting_config.push(request_id.to_owned());
+                Some(vec![])
+            }
+            "set_config_option" if F::LIVE_CONFIG && self.session_ready => {
+                if params.get("configId").and_then(Value::as_str) == Some("mode")
+                    && params.get("value").and_then(Value::as_str) == Some("plan")
+                {
+                    self.plan_request = Some(request_id.to_owned());
+                }
+                Some(vec![line(json!({
+                    "jsonrpc":"2.0", "id":request_id, "method":"session/set_config_option",
+                    "params":{"sessionId":self.session_id,"configId":params.get("configId")?,"value":params.get("value")?},
+                }))])
+            }
             "set_model" => {
                 let model = params.get("model").and_then(Value::as_str)?;
                 Some(vec![self.set_model_line(model, request_id)])

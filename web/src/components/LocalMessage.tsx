@@ -8,11 +8,19 @@ import { SentAttachments, type ChatAttachment } from "./LocalAttachments";
 import { MarkdownIcon } from "./MarkdownIcon";
 import "./LocalMessage.css";
 
-function CopyButton({ text, code = false }: { text: string; code?: boolean }) {
+export function CopyButton({
+  text,
+  code = false,
+  title,
+}: {
+  text: string;
+  code?: boolean;
+  title?: string;
+}) {
   const [result, setResult] = useState<"Copied" | "Copy failed">();
   const reset = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(reset.current), []);
-  const label = code ? "Copy code" : "Copy Markdown";
+  const label = title ?? (code ? "Copy code" : "Copy Markdown");
   const Icon = !result ? Copy : result === "Copied" ? Check : CircleAlert;
   async function copy() {
     try {

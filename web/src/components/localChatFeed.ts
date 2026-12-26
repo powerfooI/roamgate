@@ -14,11 +14,23 @@ export type Chat = {
   updated: number;
   status: string;
 };
+export type ChatSettings = {
+  model: string | null;
+  effort: string | null;
+  mode: string | null;
+};
 export type Message = {
   role: "user" | "assistant" | "notice" | "tool";
   text: string;
   id?: string;
   error?: boolean;
+  status?: "running" | "done" | "failed" | "interrupted" | "incomplete";
+  input?: unknown;
+  output?: string;
+  input_truncated?: boolean;
+  output_truncated?: boolean;
+  started_at?: number;
+  duration_ms?: number;
   attachments?: ChatAttachment[];
 };
 type Prompt = {
@@ -34,6 +46,7 @@ export type State = Chat & {
   from: number;
   messages: Message[];
   prompts: Prompt[];
+  settings?: ChatSettings;
 };
 export function call<T>(
   op: string,

@@ -1,0 +1,184 @@
+name: local chat settings reach only their own agent and tool details survive restart
+family: bridge
+tier: T1
+server:
+  herdr: false
+  fakes:
+    codex:
+      model: gpt-fake-codex
+      models:
+        - { id: gpt-fake-codex, efforts: [low, medium, high] }
+        - { id: gpt-fake-pro, efforts: [medium, xhigh] }
+      turns:
+        - - method: item/started
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item: { type: fileChange, id: edit, status: inProgress }
+          - method: item/completed
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item:
+                type: fileChange
+                id: edit
+                status: completed
+                changes:
+                  - path: src/count.ts
+                    kind: { type: update }
+                    diff: "@@ -1,3 +1,3 @@\n export function count(items: string[]) {\n-  return items.length;\n+  return new Set(items).size;\n }"
+          - method: item/started
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item:
+                {
+                  type: commandExecution,
+                  id: test,
+                  command: "bun test",
+                  status: inProgress,
+                }
+          - method: item/completed
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item:
+                {
+                  type: commandExecution,
+                  id: test,
+                  command: "bun test",
+                  status: failed,
+                  exitCode: 1,
+                  aggregatedOutput: "Expected 2, received 1",
+                }
+          - method: item/completed
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item:
+                {
+                  type: agentMessage,
+                  id: m1,
+                  text: "{{model}} / {{effort}} / {{approval}}",
+                }
+    agy:
+      model: gemini-fake
+      models: [gemini-fake, gemini-other]
+      config_options: true
+    maki:
+      model: team/main
+      models: [team/main, team/fast]
+    claude:
+      turns: []
+      control:
+        list_models:
+          models:
+            [
+              { value: sonnet, displayName: Sonnet },
+              { value: other, disabled: true },
+            ]
+        set_permission_mode: { $error: "permission refused" }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: create, agent: codex, cwd: "${ROOT}" }
+    save: { chat: /result/id }
+  - call: bridge.native
+    params: { op: create_tab, agent: claude, cwd: "${ROOT}" }
+    save: { other: /result/id }
+  - call: bridge.native
+    params: { op: create_tab, agent: agy, cwd: "${ROOT}" }
+    save: { agy: /result/id }
+  - call: bridge.native
+    params: { op: options, id: "${agy}" }
+    reply:
+      options:
+        models: [{ value: gemini-fake }, { value: gemini-other }]
+        modes: []
+  - call: bridge.native
+    params: { op: create_tab, agent: maki, cwd: "${ROOT}" }
+    save: { maki: /result/id }
+  - call: bridge.native
+    params: { op: configure, id: "${maki}", settings: { model: team/fast } }
+    reply: { settings: { model: team/fast } }
+  - fake_calls: { program: codex, count: 0 }
+  - call: bridge.native
+    params: { op: options, id: "${chat}" }
+    reply:
+      options:
+        models:
+          - { value: gpt-fake-codex, efforts: [low, medium, high] }
+          - { value: gpt-fake-pro, efforts: [medium, xhigh] }
+        modes: [read-only, default]
+  - call: bridge.native
+    params:
+      {
+        op: configure,
+        id: "${chat}",
+        settings: { model: gpt-fake-pro, effort: low },
+      }
+    error: { message: "{{contains:does not support}}" }
+  - call: bridge.native
+    params: { op: configure, id: "${chat}", settings: { mode: full-access } }
+    error: { message: "{{contains:Unsupported permission mode}}" }
+  - call: bridge.native
+    params:
+      {
+        op: configure,
+        id: "${chat}",
+        settings: { model: gpt-fake-pro, effort: xhigh, mode: read-only },
+      }
+    reply:
+      settings: { model: gpt-fake-pro, effort: xhigh, mode: read-only }
+  - call: bridge.native
+    params: { op: options, id: "${other}" }
+    reply:
+      settings: { model: null, effort: null, mode: null }
+      options:
+        models: [{ value: sonnet, label: Sonnet }]
+        modes: [plan, default, acceptEdits]
+  - call: bridge.native
+    params: { op: configure, id: "${other}", settings: { model: other } }
+    error: { message: "{{contains:not available}}" }
+  - call: bridge.native
+    params:
+      { op: configure, id: "${other}", settings: { model: sonnet, mode: plan } }
+    reply: { settings: { model: sonnet, mode: plan } }
+  - call: bridge.native
+    params: { op: send, id: "${other}", message_id: rejected, text: Check }
+    error: { message: "{{contains:permission refused}}" }
+  - call: bridge.native
+    params: { op: state, id: "${other}" }
+    reply: { messages: [] }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: send, id: "${chat}", message_id: run, text: Test }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    until: { status: idle }
+    reply: &history
+      settings: { model: gpt-fake-pro, effort: xhigh, mode: read-only }
+      messages:
+        - { role: user, text: Test }
+        - role: tool
+          text: apply_patch
+          status: done
+          input: { input: "{{contains:src/count.ts}}" }
+          output: Applied
+        - role: tool
+          text: Bash
+          status: failed
+          error: true
+          input: { command: bun test }
+          output: "Expected 2, received 1"
+        - { role: assistant, text: "gpt-fake-pro / xhigh / on-request" }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    reply: *history

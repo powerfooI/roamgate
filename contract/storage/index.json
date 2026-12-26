@@ -117,7 +117,7 @@
       "kind": "data",
       "used_in": ["crates/roamgate/src/native.rs"],
       "format": "dir",
-      "description": "One private <id>.json per local conversation. Contains the canonical project directory, driver and session ids, timestamp, messages, running and archived flags. Live permissions and processes are never restored from disk.",
+      "description": "One private <id>.json per local conversation. Contains the canonical project directory, driver and session ids, timestamp, messages with bounded tool details, agent preferences, running and archived flags. Pending permissions and processes are never restored from disk.",
       "status": "inventoried"
     },
     "data:limit-resume.json": {

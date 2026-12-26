@@ -42,7 +42,7 @@ A workspace's main checkout has `workspace == cwd`. Group tabs by `cwd`.
 `folders` inspects a local directory and returns its parent and subdirectories.
 
 All three creation operations take an `agent` key and return a new chat state
-with its `checkout`. The first send starts the CLI.
+with its `checkout`. The first send or settings request starts the CLI.
 
 - `create` takes an absolute `cwd` and registers a main checkout if needed.
 - `create_worktree` takes a registered `workspace` and either a new `branch`
@@ -51,7 +51,30 @@ with its `checkout`. The first send starts the CLI.
 - `create_tab` takes a registered checkout's `cwd`. Its agent selection applies
   only to that chat.
 
-Other operations take the chat's `id`. `files` lists a directory, `preview` returns file text,
+Other operations take the chat's `id`. On supported agents, `state` includes
+`settings` with nullable `model`, `effort` and `mode` strings. While idle,
+`options` returns those settings and an `options` object containing the
+driver's selectable `models`, allowed permission `modes`, current model
+and effort when known. `configure` takes the full `settings`, validates
+against these options and returns the saved settings. Replace previously
+selected overrides explicitly. The front applies them before sending.
+
+Pi, Kimi Code and DeepSeek Harness (`dsh acp`) return
+`options.active_model_only`. The current model row carries its available
+`efforts`. To change models, first call `configure` with the opaque model
+value and null effort. The reply also includes the new `options`. Select
+an effort from that model if available. Kimi Code may offer `default`
+and `plan`. Pi and dsh have no selectable permission mode. Native Chat
+starts Pi with `pi --mode rpc --session-id <id>`, leaving tool selection,
+extension discovery, MCP and project trust to Pi.
+
+Tool messages retain their `text` name and `id`. New calls include
+`started_at` (epoch milliseconds), `status` (running, done, failed,
+interrupted or incomplete), optional `input`, `output`, `duration_ms`,
+`input_truncated` and `output_truncated`. Repeated calls with the same id
+in one turn update that row. Older rows may only carry `error`.
+
+`files` lists a directory, `preview` returns file text,
 `changes` lists Git entries, and `diff` returns the selected entry's patch.
 Paths are relative to the saved root. Diff requests use the entry's `kind`,
 `path` and optional `old_path`. Text or directory replies can be truncated.

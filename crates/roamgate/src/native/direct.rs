@@ -13,6 +13,7 @@ struct Standard;
 impl AcpFlavor for Standard {
     const ID_PREFIX: &'static str = "local";
     const NEGOTIATE_IMAGES: bool = true;
+    const LIVE_CONFIG: bool = true;
 }
 
 pub(super) struct Direct {
@@ -29,26 +30,12 @@ impl ProtocolDriver for Direct {
         &self.name
     }
     fn capabilities(&self) -> Value {
-        json!({"steer":false,"questions":false,"alwaysAllow":false,"models":false,"mcp":false,"images":"base64"})
+        json!({"steer":false,"questions":false,"alwaysAllow":false,"models":matches!(self.program.as_str(),"pi"|"kimi"|"dsh"),"mcp":false,"images":"base64"})
     }
     fn start_command(&self, options: &StartOptions) -> HolderStartCommand {
         let mut args = self.args.clone();
         if self.program == "pi" {
-            // Pi 1.11's built-in tools execute without client approval.
-            args.extend(
-                [
-                    "--mode",
-                    "rpc",
-                    "--no-extensions",
-                    "--no-mcp",
-                    "--no-approve",
-                    "--tools",
-                    "read,grep,find,ls",
-                    "--session-id",
-                    &options.session_id,
-                ]
-                .map(str::to_owned),
-            );
+            args.extend(["--mode", "rpc", "--session-id", &options.session_id].map(str::to_owned));
         }
         acp::holder_start_command(
             options,
@@ -171,7 +158,8 @@ impl DriverCodec for Pi {
             "tool_execution_start" => json!({"kind":"tool_use","message_id":message_id,"index":0,
                 "tool_use_id":v["toolCallId"],"name":v["toolName"],"input":v["args"]}),
             "tool_execution_end" => json!({"kind":"tool_result","tool_use_id":v["toolCallId"],
-                "is_error":v["isError"],"text":""}),
+                "is_error":v["isError"],"text":v["result"]["content"].as_array().into_iter().flatten()
+                    .filter_map(|block| block["text"].as_str()).collect::<Vec<_>>().join("\n")}),
             "agent_settled" => return vec![self.finish(v["aborted"] == true)],
             "response" if v["command"] == "prompt" && v["success"] == false => {
                 self.error = Some(
@@ -182,8 +170,14 @@ impl DriverCodec for Pi {
                 );
                 return vec![self.finish(false)];
             }
-            "response" if v["command"] == "abort" => {
-                json!({"kind":"control_response","request_id":v["id"]})
+            "response" if v["command"] != "prompt" && v["id"].is_string() => {
+                let mut answer =
+                    json!({"kind":"control_response","request_id":v["id"],"response":v["data"]});
+                if v["success"] != true && v["command"] != "abort" {
+                    answer["error"] =
+                        json!(v["error"].as_str().unwrap_or("Pi rejected the request"));
+                }
+                answer
             }
             "extension_ui_request" if v["method"] == "confirm" => json!({
                 "kind":"permission_request","request_id":v["id"],"tool_name":v["title"],"input":v["message"]
@@ -220,8 +214,19 @@ impl DriverCodec for Pi {
             .to_string(),
         ]
     }
-    fn request(&mut self, _: &str, _: &Object, _: &str) -> Option<Vec<String>> {
-        None
+    fn request(&mut self, kind: &str, params: &Object, id: &str) -> Option<Vec<String>> {
+        let mut request = json!({"type":kind,"id":id});
+        match kind {
+            "get_state" | "get_available_models" | "get_available_thinking_levels" => {}
+            "set_model" => {
+                let (provider, model) = params.get("model")?.as_str()?.split_once('/')?;
+                request["provider"] = json!(provider);
+                request["modelId"] = json!(model);
+            }
+            "set_thinking_level" => request["level"] = params.get("level")?.clone(),
+            _ => return None,
+        }
+        Some(vec![request.to_string()])
     }
     fn pending_writes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.writes)

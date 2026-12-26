@@ -646,6 +646,13 @@ impl CodexCodec {
             self.st.effort = Some(effort.to_owned());
         }
         self.st.ready = true;
+        // A local tab can open its picker or restore its settings as
+        // soon as the process starts, before the thread is initialized.
+        for (id, control) in &self.st.controls {
+            if control["kind"] != "compact" {
+                self.out.push(request(id, "model/list", json!({})));
+            }
+        }
         self.flush_prompts();
         vec![obj! {
             "kind" => "init",
@@ -1313,6 +1320,14 @@ impl CodexCodec {
         }
         match control.kind.as_str() {
             "list_models" => answer(None, Some(obj! {"models" => self.chat_models()})),
+            "model_options" => answer(
+                None,
+                Some(obj! {
+                    "models" => self.st.models.clone(),
+                    "model" => self.st.model.clone(),
+                    "effort" => self.st.effort.clone(),
+                }),
+            ),
             "set_model" => {
                 if !listed(&self.st.models, &control.value) {
                     return answer(Some(format!("Codex has no model {}", control.value)), None);
@@ -1789,7 +1804,7 @@ impl DriverCodec for CodexCodec {
             )]);
         }
         let value = match kind {
-            "list_models" => String::new(),
+            "list_models" | "model_options" => String::new(),
             "set_model" => params.get("model").and_then(Value::as_str)?.to_owned(),
             "set_effort" => params.get("effort").and_then(Value::as_str)?.to_owned(),
             "set_mode" => {
@@ -1818,7 +1833,11 @@ impl DriverCodec for CodexCodec {
             })
             .unwrap_or(Value::Null),
         );
-        Some(vec![request(request_id, "model/list", json!({}))])
+        Some(if self.st.ready {
+            vec![request(request_id, "model/list", json!({}))]
+        } else {
+            vec![]
+        })
     }
 
     fn hint(&mut self, hints: &CodecHints) {

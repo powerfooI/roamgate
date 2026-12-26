@@ -4,7 +4,9 @@ mod attachments;
 mod direct;
 mod process;
 mod project;
+mod settings;
 mod stream;
+mod tools;
 mod workspaces;
 
 use workspaces::Checkout;
@@ -52,9 +54,10 @@ fn drivers(data: &DataContext) -> Registry {
         roamgate_claude::conversation::claude_driver().protocol,
     );
     for (program, name, args) in [
-        ("pi", "Pi (read-only tools)", vec![]),
+        ("pi", "Pi", vec![]),
         ("opencode", "OpenCode", vec!["acp"]),
         ("kimi", "Kimi Code", vec!["acp"]),
+        ("dsh", "DeepSeek Harness (dsh)", vec!["acp"]),
         ("gemini", "Gemini CLI", vec!["--acp"]),
     ] {
         drivers.insert(
@@ -123,6 +126,10 @@ struct Record {
     created: i64,
     updated: i64,
     messages: Vec<Value>,
+    #[serde(default)]
+    settings: settings::Settings,
+    #[serde(skip)]
+    detail_bytes: usize,
     archived: bool,
     running: bool,
     // Keep already accepted history readable even with very verbose agents.
@@ -192,7 +199,11 @@ impl View {
         }
         let running = record.running;
         let truncated = record.truncated;
-        let messages = &mut record.messages;
+        let Record {
+            messages,
+            detail_bytes,
+            ..
+        } = &mut *record;
         let mut save = true;
         match kind {
             "delta" | "block_stop" if !text.is_empty() => {
@@ -213,19 +224,12 @@ impl View {
                     messages.push(json!({"role":"assistant","key":key,"text":text}));
                 }
             }
-            "tool_use" => messages
-                .push(json!({"role":"tool","text":event["name"], "id":event["tool_use_id"]})),
-            "tool_result" => {
-                if let Some(tool) = messages
-                    .iter_mut()
-                    .rev()
-                    .find(|m| m["role"] == "tool" && m["id"] == event["tool_use_id"])
-                {
-                    tool["error"] = event["is_error"].clone();
-                }
+            "tool_use" | "tool_result" => {
+                tools::update(messages, detail_bytes, &event, self.clock.now())
             }
             "notice" => messages.push(json!({"role":"notice","text":text})),
             "result" => {
+                tools::close(messages, event["interrupted"] == true, self.clock.now());
                 if event["interrupted"] == true {
                     messages.push(json!({"role":"notice","text":"Interrupted"}));
                 } else if !truncated
@@ -247,6 +251,7 @@ impl View {
                 record.running = false;
             }
             "status" if event["status"] == "stopped" && running => {
+                tools::close(messages, true, self.clock.now());
                 messages.push(
                     json!({"role":"notice","text":"Agent stopped before completing the turn."}),
                 );
@@ -326,6 +331,7 @@ impl Chat {
     fn new(mut record: Record, data: &DataContext, clock: SharedClock, driver: Driver) -> Self {
         let label = driver.display_name().to_owned();
         if record.running {
+            tools::close(&mut record.messages, true, record.updated);
             record.messages.push(json!({"role":"notice","text":"Server restarted. Check the project before continuing."}));
             record.running = false;
         }
@@ -410,6 +416,9 @@ impl Chat {
         value["prompts"] = Value::Array(prompts.values().map(|p| p.card.clone()).collect());
         drop(prompts);
         let r = self.view.record.lock().unwrap();
+        if settings::supported(&r.agent) {
+            value["settings"] = json!(r.settings);
+        }
         // Re-send the current turn (earlier blocks can still be corrected).
         let start = r
             .messages
@@ -477,10 +486,8 @@ impl Chat {
         if project(&cwd).await? != cwd {
             return Err(RpcError::new("Project directory changed"));
         }
-        self.session
-            .ensure_process(false)
-            .await
-            .map_err(RpcError::new)?;
+        let child = self.start_agent().await?;
+        self.apply_settings(&child).await?;
         let mut message = json!({"role":"user","text":text,"id":id});
         let (prompt, images) = if files.is_empty() {
             (text.to_owned(), vec![])
@@ -502,11 +509,16 @@ impl Chat {
             r.updated = self.view.clock.now();
             r.running = true;
             r.output_bytes = 0;
+            r.detail_bytes = 0;
             r.truncated = false;
             self.view.changed();
         }
         self.view.save();
-        if let Err(error) = self.session.send(&prompt, images, Some(id.into())).await {
+        if let Err(error) = self
+            .session
+            .send_on(&child, &prompt, images, id.into())
+            .await
+        {
             self.view
                 .event(json!({"type":"result","text":error,"is_error":true}));
             return Err(RpcError::new(error));
@@ -664,6 +676,8 @@ impl Chats {
                 archived: false,
                 running: false,
                 output_bytes: 0,
+                settings: Default::default(),
+                detail_bytes: 0,
                 truncated: false,
             };
             let bytes = serde_json::to_vec(&record).unwrap();
@@ -712,6 +726,7 @@ impl Chats {
             return Err(RpcError::new("Chat archived"));
         }
         match op {
+            "options" | "configure" => return chat.options(op, &args).await,
             "attachment_chunk" => {
                 self.uploads.receive(&args, false)?;
             }

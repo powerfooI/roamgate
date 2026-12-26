@@ -47,7 +47,7 @@ async fn flat_chats_share_one_main_checkout_that_survives_archiving() {
 }
 
 #[test]
-fn pi_uses_a_private_session_and_waits_for_settlement() {
+fn pi_preserves_default_tools_and_waits_for_session_settlement() {
     let dir = tempfile::tempdir().unwrap();
     let registry = drivers(&data(&dir));
     let pi = &registry["pi"];
@@ -57,18 +57,7 @@ fn pi_uses_a_private_session_and_waits_for_settlement() {
     });
     assert_eq!(
         command["argv"],
-        json!([
-            "pi",
-            "--mode",
-            "rpc",
-            "--no-extensions",
-            "--no-mcp",
-            "--no-approve",
-            "--tools",
-            "read,grep,find,ls",
-            "--session-id",
-            "specified"
-        ])
+        json!(["pi", "--mode", "rpc", "--session-id", "specified"])
     );
     let mut codec = pi.create_codec();
     let msg = DriverMessage {
@@ -235,4 +224,112 @@ async fn local_chat_replays_the_final_block_only_and_rejects_stale_answers() {
     let state = restored.call(json!({"op":"state","id":id})).await.unwrap();
     assert_eq!(state["messages"][0]["text"], "hello");
     assert_eq!(state["prompts"], json!([]));
+}
+
+#[test]
+fn pi_controls_preserve_nested_model_ids_and_omit_absent_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut codec = drivers(&data(&dir))["pi"].create_codec();
+    let params = json!({"model":"router/team/model"});
+    let line = codec
+        .request("set_model", params.as_object().unwrap(), "switch")
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&line[0]).unwrap(),
+        json!({
+            "type":"set_model","provider":"router","modelId":"team/model","id":"switch"
+        })
+    );
+    let answer = codec.line(r#"{"type":"response","id":"switch","command":"set_model","success":true,"data":{"provider":"router","id":"team/model"}}"#);
+    assert!(!answer[0].contains_key("error"));
+    assert_eq!(answer[0]["response"]["id"], "team/model");
+    let failure = codec.line(r#"{"type":"response","id":"level","command":"set_thinking_level","success":false,"error":"invalid level"}"#);
+    assert_eq!(failure[0]["error"], "invalid level");
+    assert!(
+        codec
+            .request("set_mode", &Default::default(), "bad")
+            .is_none()
+    );
+}
+
+#[test]
+fn direct_acp_options_wait_for_handshake_and_refresh_without_mutations() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = drivers(&data(&dir));
+    let agent = &registry["dsh"];
+    assert_eq!(
+        agent.start_command(&StartOptions::default())["argv"],
+        json!(["dsh", "acp"])
+    );
+    let mut codec = agent.create_codec();
+    codec.on_start("", "/demo");
+    let options = "get_config_options";
+    assert!(
+        codec
+            .request(options, &Default::default(), "list")
+            .unwrap()
+            .is_empty()
+    );
+    codec.line(r#"{"id":"roamgate-acp-init","result":{"protocolVersion":1}}"#);
+    codec.pending_writes();
+    let response = codec.line(r#"{"id":"roamgate-acp-new","result":{"sessionId":"s","configOptions":[{"id":"model","currentValue":"one"}]}}"#);
+    assert_eq!(response[1]["request_id"], "list");
+    assert_eq!(
+        response[1]["response"]["configOptions"][0]["currentValue"],
+        "one"
+    );
+    assert!(codec.pending_writes().is_empty());
+    let params = json!({"configId":"model","value":"two"});
+    let switch = codec
+        .request("set_config_option", params.as_object().unwrap(), "pick")
+        .unwrap();
+    let request: Value = serde_json::from_str(&switch[0]).unwrap();
+    assert_eq!(request["method"], "session/set_config_option");
+    assert_eq!(
+        request["params"],
+        json!({"sessionId":"s","configId":"model","value":"two"})
+    );
+    codec.line(r#"{"id":"pick","result":{"configOptions":[{"id":"model","currentValue":"two"}]}}"#);
+    assert_eq!(
+        codec.cached_control(options).unwrap().response.unwrap()["configOptions"][0]["currentValue"],
+        "two"
+    );
+    codec.on_start("", "/demo");
+    assert!(codec.cached_control(options).is_none());
+    codec.line(
+        r#"{"id":"roamgate-acp-new","error":{"code":-32000,"message":"Authentication required"}}"#,
+    );
+    assert_eq!(
+        codec.cached_control(options).unwrap().error.as_deref(),
+        Some("Authentication required")
+    );
+}
+
+#[test]
+fn kimi_only_treats_the_specific_confirmation_of_a_plan_request_as_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut codec = drivers(&data(&dir))["kimi"].create_codec();
+    codec.on_start("s", "/demo");
+    codec.line(r#"{"id":"roamgate-acp-load","result":{"configOptions":[{"id":"mode","type":"select","currentValue":"default"}]}}"#);
+    let failure = |id: &str, details: &str| {
+        json!({"id":id,"error":{"code":-32603,"message":"Internal error","data":{"details":details}}}).to_string()
+    };
+    let plan = json!({"configId":"mode","value":"plan"});
+    let params = plan.as_object().unwrap();
+    codec.request("set_config_option", params, "first").unwrap();
+    let failed = codec.line(&failure("first", "Other error"));
+    assert_eq!(failed[0]["error"], "Internal error");
+    codec
+        .request("set_config_option", params, "second")
+        .unwrap();
+    let unmatched = codec.line(&failure("other", "Already in plan mode"));
+    assert_eq!(unmatched[0]["error"], "Internal error");
+    let confirmed = codec.line(&failure("second", "Already in plan mode"));
+    assert!(!confirmed[0].contains_key("error"));
+    let current = codec
+        .cached_control("get_config_options")
+        .unwrap()
+        .response
+        .unwrap();
+    assert_eq!(current["configOptions"][0]["currentValue"], "plan");
 }

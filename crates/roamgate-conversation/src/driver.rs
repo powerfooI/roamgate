@@ -190,6 +190,11 @@ pub trait DriverCodec: Send {
     fn deny_unanswered(&mut self, _request: &DriverEvent, _message: &str) -> Option<Vec<String>> {
         None
     }
+    /// A read answered by the running codec from an earlier agent
+    /// notification, without writing a command that changes agent state.
+    fn cached_control(&self, _kind: &str) -> Option<ControlAnswer> {
+        None
+    }
     /// A request of the agent's own (rewind steps...); None: not supported.
     fn request(&mut self, kind: &str, params: &Object, request_id: &str) -> Option<Vec<String>>;
     /// Lines to write right after a fresh headless process starts (not on

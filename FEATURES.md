@@ -9,7 +9,8 @@ A Web/PWA workspace for coding agents.
 The home page opens **Native Chat**. Choose **New workspace**, browse to a
 trusted folder on the server, select an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents)
 and choose **Create workspace**. The folder appears as **Main checkout** with
-one chat tab. Sending the first message starts the agent in that folder.
+one chat tab. The agent starts in that folder when you send the first message
+or open **Agent settings**.
 
 - **Workspaces** lists the worktrees under each workspace. Select a worktree
   to return to its tabs. The number beside it counts open chats.
@@ -22,6 +23,21 @@ one chat tab. Sending the first message starts the agent in that folder.
   preselected. You can choose a different one. Tabs share files and keep
   separate conversations and drafts. Drafts stay in the current browser tab.
   Enter inserts a newline. Ctrl+Enter or Command+Enter sends the message.
+- **Agent settings** beside the attachment button loads available models for
+  Codex, Claude Code, Pi, Kimi Code, DeepSeek Harness (dsh), AGY and Maki.
+  Change settings while idle. Saved choices apply from the next message in
+  that tab.
+  - Codex offers the selected model's reasoning levels and read-only or
+    workspace-write access. Claude Code offers plan, standard and accept-edits
+    modes.
+  - On Pi, Kimi Code and dsh, choose **Save model** to load the new model's
+    thinking options. Pi uses its own tool settings and can edit files and run
+    commands directly. Kimi Code exposes Default and Plan permissions when
+    the agent offers them.
+- Expand a tool call to inspect and copy its input, command or result. File edits
+  show a diff when the agent provides the patch or before and after text.
+  Consecutive calls share a collapsible group with running and failure counts.
+  Older chats may only have tool names and outcomes.
 - Sending clears the editor immediately. Use **Queue message** while the
   agent is working or the connection is down. Up to eight pending messages
   per chat run in order when connected and idle. You can edit or remove

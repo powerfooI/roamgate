@@ -1,0 +1,113 @@
+name: native Pi Kimi Code and dsh restore independent settings before their next prompts
+family: bridge
+tier: T1
+server:
+  herdr: false
+  fakes:
+    pi:
+      models:
+        - { provider: "p", id: "basic", levels: ["off"] }
+        - { provider: "p", id: "org/pro", levels: [low, high] }
+    kimi:
+      model: main
+      models: [main, fast]
+      modes: [default, plan, auto, yolo]
+      turns:
+        - - method: session/update
+            params:
+              sessionId: "{{session_id}}"
+              update:
+                sessionUpdate: agent_message_chunk
+                content: { type: text, text: "{{model}} / {{mode}}" }
+    dsh:
+      model: one
+      models: [one, two]
+      turns:
+        - - method: session/update
+            params:
+              sessionId: "{{session_id}}"
+              update:
+                sessionUpdate: agent_message_chunk
+                content: { type: text, text: "{{model}}" }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: create, agent: pi, cwd: "${ROOT}" }
+    reply: { label: Pi }
+    save: { pi: /result/id }
+  - call: bridge.native
+    params: { op: create_tab, agent: kimi, cwd: "${ROOT}" }
+    save: { kimi: /result/id }
+  - call: bridge.native
+    params: { op: create_tab, agent: dsh, cwd: "${ROOT}" }
+    reply: { label: "DeepSeek Harness (dsh)" }
+    save: { dsh: /result/id }
+  - fake_calls: { program: dsh, count: 0 }
+  - call: bridge.native
+    params: { op: options, id: "${pi}" }
+    reply:
+      options:
+        models: [{ value: p/basic, efforts: [] }, { value: p/org/pro }]
+        active_model_only: true
+        modes: []
+  - fake_calls:
+      { program: pi, argv_match: "^--mode rpc --session-id [^ ]+$", count: 1 }
+  - call: bridge.native
+    params: { op: configure, id: "${pi}", settings: { mode: default } }
+    error: { message: "{{contains:Unsupported permission mode}}" }
+  - call: bridge.native
+    params: { op: configure, id: "${pi}", settings: { model: p/org/pro } }
+    reply:
+      options:
+        models: [{ value: p/basic }, { value: p/org/pro, efforts: [low, high] }]
+  - call: bridge.native
+    params:
+      {
+        op: configure,
+        id: "${pi}",
+        settings: { model: p/org/pro, effort: high },
+      }
+    reply: { settings: { model: p/org/pro, effort: high } }
+  - call: bridge.native
+    params: { op: options, id: "${kimi}" }
+    reply:
+      options:
+        modes: [default, plan]
+  - call: bridge.native
+    params: { op: configure, id: "${kimi}", settings: { mode: yolo } }
+    error: { message: "{{contains:Unsupported permission mode}}" }
+  - call: bridge.native
+    params:
+      { op: configure, id: "${kimi}", settings: { model: fast, mode: plan } }
+    reply: { settings: { model: fast, mode: plan } }
+  - call: bridge.native
+    params: { op: configure, id: "${dsh}", settings: { model: two } }
+    reply: { settings: { model: two } }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: send, id: "${pi}", text: check, message_id: p }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${pi}" }
+    until: { status: idle }
+    reply:
+      messages: [{ role: user }, { role: assistant, text: "org/pro / high" }]
+  - call: bridge.native
+    params: { op: send, id: "${kimi}", text: check, message_id: k }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${kimi}" }
+    until: { status: idle }
+    reply:
+      messages: [{ role: user }, { role: assistant, text: "fast / plan" }]
+  - call: bridge.native
+    params: { op: send, id: "${dsh}", text: check, message_id: d }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${dsh}" }
+    until: { status: idle }
+    reply:
+      messages: [{ role: user }, { role: assistant, text: "two" }]
