@@ -27,6 +27,18 @@
       "launch": {
         "type": "string",
         "description": "the launch profile to start through, the account kept"
+      },
+      "queue": {
+        "type": "boolean",
+        "description": "Set to false to refuse the switch immediately when background tasks are running."
+      },
+      "cancel": {
+        "type": "boolean",
+        "description": "Cancel the pending switch for this session."
+      },
+      "resets_at": {
+        "type": "number",
+        "description": "when a usage limit resets (ms): back on the default then"
       }
     },
     "required": ["pane_id", "session_id"]
@@ -45,9 +57,31 @@
       },
       "launch": {
         "type": "string"
+      },
+      "queued": {
+        "type": "boolean",
+        "description": "The switch will run after the background tasks finish."
+      },
+      "waits": {
+        "type": "string",
+        "enum": ["background"],
+        "description": "what the switch waits for (queued, or refused with queue: false)"
+      },
+      "cancelled": {
+        "type": "boolean",
+        "description": "Whether a pending switch was cancelled."
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
       }
     },
-    "required": ["ok", "reason"]
+    "required": ["ok"]
   },
   "status": "typed",
   "x-typed-from": "parity recordings"

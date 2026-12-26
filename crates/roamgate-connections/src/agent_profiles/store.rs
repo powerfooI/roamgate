@@ -381,6 +381,8 @@ pub struct SessionProfiles {
     observer: Option<SessionsObserver>,
     can_write: Option<CanWrite>,
     sessions: Mutex<Option<IndexMap<String, Map<String, Value>>>>,
+    /// Serialize a pending switch and new requests for the same pane.
+    switches: Mutex<IndexMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
 
 /// A session due back on its default profile.
@@ -399,6 +401,7 @@ impl SessionProfiles {
             observer: options.observer,
             can_write: options.can_write,
             sessions: Mutex::new(None),
+            switches: Mutex::default(),
         }
     }
 
@@ -444,14 +447,15 @@ impl SessionProfiles {
             let Value::Object(choice) = choice else {
                 continue;
             };
-            let kept = match choice.get("profile") {
-                Some(Value::String(_)) => true,
-                Some(Value::Null) => {
-                    choice.get("model").is_some_and(Value::is_string)
-                        || choice.get("launch").is_some_and(Value::is_string)
-                }
-                _ => false,
-            };
+            let kept = choice.get("queued").is_some_and(Value::is_object)
+                || match choice.get("profile") {
+                    Some(Value::String(_)) => true,
+                    Some(Value::Null) => {
+                        choice.get("model").is_some_and(Value::is_string)
+                            || choice.get("launch").is_some_and(Value::is_string)
+                    }
+                    _ => false,
+                };
             if kept {
                 sessions.insert(id.clone(), choice.clone());
             }
@@ -685,6 +689,89 @@ impl SessionProfiles {
                     sessions.insert(session_id.to_owned(), choice);
                 }
                 None => return,
+            }
+            self.save(sessions);
+        });
+    }
+
+    /// A switch temporarily installs its target for the new process. A
+    /// refusal must restore the entire old choice, including a pin, model
+    /// metadata and any request still waiting for background tasks.
+    pub(super) fn restore_choice(&self, session_id: &str, choice: Option<Map<String, Value>>) {
+        self.with(|sessions| {
+            if let Some(choice) = choice {
+                sessions.insert(session_id.to_owned(), choice);
+            } else {
+                sessions.shift_remove(session_id);
+            }
+            self.save(sessions);
+        });
+    }
+
+    /// Keep a cancellation or a newer choice from racing a retry. No
+    /// synchronous store lock is held while waiting for another switch.
+    pub async fn lock_switch(&self, pane_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut switches = self.switches.lock().unwrap();
+            switches.retain(|_, lock| lock.strong_count() != 0);
+            let slot = switches.entry(pane_id.to_owned()).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(tokio::sync::Mutex::new(()));
+                *slot = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        lock.lock_owned().await
+    }
+
+    /// The switch waiting for the session's background tasks to end
+    /// (`queued`: the pane, the switch's own parameters, the profile it
+    /// goes to and when it was asked), if any.
+    pub fn queued(&self, session_id: &str) -> Option<Map<String, Value>> {
+        self.get(Some(session_id))
+            .and_then(|choice| choice.get("queued")?.as_object().cloned())
+    }
+
+    /// Every queued switch, with its session.
+    pub fn all_queued(&self) -> Vec<(String, Map<String, Value>)> {
+        self.with(|sessions| {
+            sessions
+                .iter()
+                .filter_map(|(id, choice)| {
+                    Some((id.clone(), choice.get("queued")?.as_object()?.clone()))
+                })
+                .collect()
+        })
+    }
+
+    /// Queues a switch for the session (replacing one queued before), or
+    /// drops it (`None`).
+    pub fn set_queued(&self, session_id: &str, queued: Option<Map<String, Value>>) {
+        let at = self.iso_now();
+        self.with(|sessions| {
+            match (sessions.get_mut(session_id), queued) {
+                (Some(choice), Some(queued)) => {
+                    choice.insert("queued".into(), Value::Object(queued));
+                }
+                (Some(choice), None) => {
+                    if choice.shift_remove("queued").is_none() {
+                        return;
+                    }
+                    let kept = choice.get("profile").is_some_and(Value::is_string)
+                        || choice.get("model").is_some_and(Value::is_string)
+                        || choice.get("launch").is_some_and(Value::is_string);
+                    if !kept {
+                        sessions.shift_remove(session_id);
+                    }
+                }
+                (None, Some(queued)) => {
+                    let mut choice = Map::new();
+                    choice.insert("profile".into(), Value::Null);
+                    choice.insert("at".into(), json!(at));
+                    choice.insert("queued".into(), Value::Object(queued));
+                    sessions.insert(session_id.to_owned(), choice);
+                }
+                (None, None) => return,
             }
             self.save(sessions);
         });

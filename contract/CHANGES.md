@@ -6,6 +6,25 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.147
+
+inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac
+
+- In agent_profiles, a manual `agent_profile.switch` blocked solely by
+  background work queues the switch. `agent_profile.get` reports `queued`
+  until the switch succeeds, expires after a day or is cancelled. A new
+  request replaces the old one. Pass `cancel: true` to cancel or
+  `queue: false` to refuse immediately. `session-profiles.json` retains
+  pending requests across restarts.
+- In agent_chat, `agent_chat.models` lists AGY's own model options.
+  After changing agents, `agent_profile.get` reports the running agent
+  and model and omits stale Claude launch and usage information.
+- In limit_resume, `limit_resume.skip` applies to the recorded reset.
+  A structured rate-limit failure on a background task produces a
+  blocked `roamgate.task_notification` and a notice in conversation mode.
+  `limit-resume.json` retains the last 50 notified task keys per session.
+  These notices do not initiate a turn.
+
 ## 1.146
 
 inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac

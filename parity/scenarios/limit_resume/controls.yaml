@@ -2,7 +2,7 @@ name: Don't resume, Resume now and the setting change what becomes of a paused s
 family: limit_resume
 description: >
   The paused session of resume-after-reset.yaml, driven by the browser:
-  "Don't resume" holds it (kept in limit-resume.json) and undoing it
+  a skip saved for yesterday has expired. "Don't resume" holds it (kept in limit-resume.json) and undoing it
   schedules it again, the setting turned off and on is seen at the next
   look (the settings change asks the resumer to look), refused calls say
   why, and "Resume now" types the message into the pane at once.
@@ -22,6 +22,13 @@ server:
             value: 11111111-2222-4333-8444-555555555555,
           }
   files:
+    .config/roamgate/limit-resume.json:
+      mode: "0600"
+      json:
+        version: 1
+        sessions:
+          11111111-2222-4333-8444-555555555555:
+            { at: "2025-12-31T00:00:00.000Z", seen: 1767142800000, skip: true }
     .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
       jsonl:
         - {

@@ -23,7 +23,9 @@
 //! them changes it. The model is the script's `model` (else the
 //! flavor's); a flavor with `config_options` says it as ACP's `model`
 //! configuration option, offering it and the script's `models`, else as
-//! `models: {currentModelId}`. `{"$mcp_call": {"tool": name, "arguments":
+//! `models: {currentModelId}`; `config_options: true` in the script makes
+//! an AGY fake offer the option too, as AGY 1.x does. Only maki refuses a
+//! model that is not `provider/model`. `{"$mcp_call": {"tool": name, "arguments":
 //! {...}}}` starts the first of the `mcpServers` the session was given
 //! (its command, args and env), calls the tool over MCP and lets the
 //! entries after it name `{{mcp_result}}` (the result's text, or `error:
@@ -173,8 +175,15 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
             "options": offered.iter().map(|id| json!({"value": id, "name": id})).collect::<Vec<_>>(),
         }])
     };
+    // `config_options: true` in the script: an agent of a flavor without
+    // them that offers its models as the option too (AGY 1.x does both).
+    let config_options = script
+        .extra
+        .get("config_options")
+        .and_then(Value::as_bool)
+        .unwrap_or(flavor.config_options);
     let ready = |session: &str, mode: &str, model: &str| {
-        let mut result = if flavor.config_options {
+        let mut result = if config_options {
             json!({"sessionId": session, "configOptions": model_option(model)})
         } else {
             json!({"sessionId": session, "models": {"currentModelId": model}})
@@ -313,10 +322,11 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                 );
             }
             Some("session/set_config_option")
-                if message
-                    .pointer("/params/value")
-                    .and_then(Value::as_str)
-                    .is_some_and(|asked| !asked.contains('/')) =>
+                if flavor.agent == "maki"
+                    && message
+                        .pointer("/params/value")
+                        .and_then(Value::as_str)
+                        .is_some_and(|asked| !asked.contains('/')) =>
             {
                 write(
                     &mut out,

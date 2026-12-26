@@ -128,7 +128,9 @@ pub type AgyAcpCodec = AcpCodec<AgyFlavor>;
 /// AGY model switching via ACP `session/set_model`.
 pub const AGY_MODELS: AcpModels = AcpModels {
     display_name: "AGY",
-    lists: false,
+    // AGY offers its models as the `model` configuration option of
+    // `session/new`: /model lists those, never the profile's Claude ones.
+    lists: true,
 };
 
 /// What the pane holder starts for an AGY conversation session.
@@ -243,6 +245,54 @@ impl ProtocolDriver for AgyProtocolDriver {
 mod tests {
     use super::*;
     use roamgate_conversation::driver::{CodecHints, DriverMessage};
+
+    /// AGY (1.x) answers `session/load` with both `models` (each model at
+    /// each effort) and the `model` configuration option; /model lists the
+    /// option's models, AGY's own, never the profile's Claude ones.
+    #[test]
+    fn models_are_listed_from_agy_s_model_option() {
+        assert!(AGY_MODELS.lists_own());
+        let mut codec = AgyAcpCodec::default();
+        codec.on_start("conv-123", "/work/repo");
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#);
+        codec.pending_writes();
+        let options = r#"[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini Neon"},{"value":"gemini-4-carbon","name":"Gemini Carbon"},{"value":"claude-opus-5-5","name":"Claude Opus 5.5"}]}]"#;
+        codec.line(&format!(
+            r#"{{"jsonrpc":"2.0","id":"roamgate-acp-load","result":{{"sessionId":"conv-123","models":{{"currentModelId":"gemini-4-neon-high","availableModels":[{{"modelId":"gemini-4-neon-high","name":"Gemini Neon (High)"}}]}},"configOptions":{options}}}}}"#
+        ));
+        assert_eq!(codec.current_model(), Some("gemini-4-neon"));
+        // Listing sets the option to the value it has: AGY answers with
+        // every option, the models among them.
+        let list = codec
+            .request("list_models", &Default::default(), "r-1")
+            .unwrap();
+        let sent: Value = serde_json::from_str(&list[0]).unwrap();
+        assert_eq!(sent["method"], "session/set_config_option");
+        assert_eq!(sent["params"]["configId"], "model");
+        assert_eq!(sent["params"]["value"], "gemini-4-neon");
+        let answer = codec.line(&format!(
+            r#"{{"jsonrpc":"2.0","id":"r-1","result":{{"configOptions":{options}}}}}"#
+        ));
+        assert_eq!(answer[0]["kind"], "control_response");
+        let models = answer[0]["response"]["models"].as_array().unwrap();
+        let values: Vec<&str> = models.iter().filter_map(|m| m["value"].as_str()).collect();
+        assert_eq!(
+            values,
+            ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5-5"]
+        );
+        // Switching still goes through AGY's session/set_model.
+        let mut params = roamgate_conversation::driver::Object::new();
+        params.insert("model".into(), json!("gemini-4-carbon"));
+        let set = codec.request("set_model", &params, "r-2").unwrap();
+        assert!(set[0].contains(r#""method":"session/set_model""#));
+        // A reader restored from the saved state still lists them.
+        let mut after = AgyAcpCodec::default();
+        after.restore(&codec.save());
+        let again = after
+            .request("list_models", &Default::default(), "r-3")
+            .unwrap();
+        assert!(again[0].contains("session/set_config_option"));
+    }
 
     #[test]
     fn handshake_resumes_and_flushes_buffered_prompt() {

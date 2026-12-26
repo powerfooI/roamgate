@@ -711,3 +711,24 @@ fn ranger_runs_on_its_account_through_the_launch_profile_or_direct() {
         "{refused}"
     );
 }
+
+#[test]
+fn a_queued_switch_survives_a_restart_and_goes_with_its_cancel() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("session-profiles.json");
+    let store = store_at(Some(file.clone()), None);
+    let mut queued = Map::new();
+    queued.insert("pane_id".into(), json!("p"));
+    queued.insert("profile".into(), json!("perso"));
+    queued.insert("params".into(), json!({"profile": "perso", "pin": true}));
+    store.set_queued("s-1", Some(queued.clone()));
+    // A session with nothing else chosen keeps its queued switch on reading.
+    let again = store_at(Some(file.clone()), None);
+    assert_eq!(again.queued("s-1"), Some(queued));
+    assert_eq!(again.all_queued().len(), 1);
+    // Dropped, the entry it alone held goes too.
+    again.set_queued("s-1", None);
+    let third = store_at(Some(file), None);
+    assert_eq!(third.queued("s-1"), None);
+    assert!(third.snapshot().is_empty());
+}
