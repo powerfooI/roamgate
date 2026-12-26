@@ -854,6 +854,30 @@ impl ConversationSession {
         }))
     }
 
+    /// A local chat already configured this particular process for the
+    /// turn. Never restart on another process with different permissions.
+    pub async fn send_on(
+        &self,
+        child: &Proc,
+        text: &str,
+        images: Vec<String>,
+        uuid: String,
+    ) -> Result<(), String> {
+        self.with(|st, _| {
+            if !Self::ready(st) || !st.queue.is_empty() {
+                return Err("Wait for the agent to be idle".to_owned());
+            }
+            if !Self::take(st, &uuid) {
+                return Err("Message already sent".to_owned());
+            }
+            st.delivering += 1;
+            Ok(())
+        })?;
+        self.deliver_to(text.to_owned(), images, uuid, Some(child))
+            .await
+            .map(|_| ())
+    }
+
     /// Writes a turn's message; the process starts first when it is not
     /// up. `counted`: the caller counted it as on its way already.
     async fn deliver(
@@ -867,7 +891,17 @@ impl ConversationSession {
         if !counted {
             self.with(|st, _| st.delivering += 1);
         }
-        let written = self.deliver_inner(&text, &images, &uuid).await;
+        self.deliver_to(text, images, uuid, None).await
+    }
+
+    async fn deliver_to(
+        &self,
+        text: String,
+        images: Vec<String>,
+        uuid: String,
+        child: Option<&Proc>,
+    ) -> Result<String, String> {
+        let written = self.deliver_inner(&text, &images, &uuid, child).await;
         self.with(|st, fx| {
             st.delivering -= 1;
             if written.is_err() {
@@ -886,7 +920,13 @@ impl ConversationSession {
         written.map(|()| uuid)
     }
 
-    async fn deliver_inner(&self, text: &str, images: &[String], uuid: &str) -> Result<(), String> {
+    async fn deliver_inner(
+        &self,
+        text: &str,
+        images: &[String],
+        uuid: &str,
+        child: Option<&Proc>,
+    ) -> Result<(), String> {
         // The `!` lines run since the last message: the agent reads them
         // first, as in the terminal.
         let reactions = self.reactions_prelude();
@@ -900,8 +940,17 @@ impl ConversationSession {
         let driver_message = self
             .build_driver_message(text, images, uuid, texts, false)
             .await?;
-        self.ensure_process(false).await?;
+        if child.is_none() {
+            self.ensure_process(false).await?;
+        }
         self.with(|st, fx| {
+            if let Some(expected) = child
+                && (!st.proc.as_ref().is_some_and(|proc| same(proc, expected))
+                    || st.ending
+                    || st.stopping)
+            {
+                return Err("The configured agent stopped before the turn".into());
+            }
             let lines = st.codec.message(&driver_message);
             Self::write(st, &lines)?;
             fx.extend(commits);
@@ -2327,6 +2376,9 @@ impl ConversationSession {
         let answer = self.with(|st, _| {
             if !st.proc.as_ref().is_some_and(|proc| same(proc, child)) || st.ending {
                 return Err(closing());
+            }
+            if let Some(answer) = st.codec.cached_control(kind) {
+                return Err(answer);
             }
             let Some(lines) = st.codec.request(kind, &params, &request_id) else {
                 return Err(ControlAnswer {

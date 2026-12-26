@@ -16,6 +16,7 @@ pub mod herdr;
 pub mod herdr_panes;
 pub mod http;
 pub mod maki;
+pub mod pi;
 pub mod script;
 pub mod sessions;
 pub mod ssh;
@@ -35,6 +36,8 @@ pub const COMMAND_FAKES: &[(&str, &[&str])] = &[
     ("fake-claude", &["claude"]),
     ("fake-agy", &["agy"]),
     ("fake-maki", &["maki"]),
+    ("fake-acp", &["dsh", "kimi"]),
+    ("fake-pi", &["pi"]),
     ("fake-codex", &["codex"]),
     ("fake-voice-helper", &["roamgate-voice"]),
     ("fake-provider", &["time-report-provider"]),

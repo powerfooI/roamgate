@@ -32,6 +32,7 @@
         "base": { "type": "string" },
         "from": { "type": "integer", "minimum": 0 },
         "append": { "type": "string" },
+        "settings": { "type": "object" },
         "messages": { "type": "array", "items": { "type": "object" } },
         "prompts": { "type": "array", "items": { "type": "object" } },
         "status": { "type": "string" }

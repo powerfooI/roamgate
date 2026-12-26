@@ -6,6 +6,7 @@ import claudeCodeIcon from "@lobehub/icons-static-svg/icons/claudecode-color.svg
 import clineIcon from "@lobehub/icons-static-svg/icons/cline.svg?raw";
 import codexIcon from "@lobehub/icons-static-svg/icons/codex-color.svg?raw";
 import cursorIcon from "@lobehub/icons-static-svg/icons/cursor.svg?raw";
+import deepseekIcon from "@lobehub/icons-static-svg/icons/deepseek-color.svg?raw";
 import devinIcon from "@lobehub/icons-static-svg/icons/devin-color.svg?raw";
 import geminiCliIcon from "@lobehub/icons-static-svg/icons/geminicli-color.svg?raw";
 import githubCopilotIcon from "@lobehub/icons-static-svg/icons/githubcopilot.svg?raw";
@@ -33,6 +34,7 @@ type AgentKind =
   | "opencode"
   | "copilot"
   | "kimi"
+  | "dsh"
   | "kiro"
   | "droid"
   | "amp"
@@ -55,6 +57,7 @@ const AGENT_ICON_SVGS: Partial<Record<AgentKind, string>> = {
   opencode: opencodeIcon,
   copilot: githubCopilotIcon,
   kimi: kimiIcon,
+  dsh: deepseekIcon,
   kiro: kiroIcon,
   amp: ampIcon,
   grok: grokIcon,
@@ -87,6 +90,7 @@ function agentKind(agent?: string): AgentKind {
   if (name === "copilot" || name === "github-copilot" || name === "ghcs") {
     return "copilot";
   }
+  if (name === "dsh" || name === "deepseek-harness") return "dsh";
   if (name === "kimi" || name === "kimi-code") return "kimi";
   if (name === "kiro" || name === "kiro-cli") return "kiro";
   if (name === "droid") return "droid";

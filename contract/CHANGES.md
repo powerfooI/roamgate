@@ -6,6 +6,17 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.152
+
+inventory: 519bcb4aae31c7aca0229a701e7649282ddede2533af0a4bc75a9c73581af576
+
+- `bridge.native` adds `options` and `configure` for per-chat agent settings.
+  DeepSeek Harness joins the built-in agents. Its ACP picker, Kimi Code's
+  and Pi's RPC picker refresh reasoning options after a model change.
+  Native Chat starts Pi with its own tools, including edits and shell commands.
+  State and `native_chat` updates include settings on supported agents and
+  bounded tool inputs, results, timing and status on new tool messages.
+
 ## 1.151
 
 inventory: 519bcb4aae31c7aca0229a701e7649282ddede2533af0a4bc75a9c73581af576

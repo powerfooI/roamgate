@@ -132,13 +132,14 @@ Start Roamgate as the account that runs your agent CLIs. The
 Install and sign in to the chosen CLI separately, and check the server
 process's PATH if the first message reports a missing executable.
 
-| Agent                           | Local interface                                                                                                                          |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex                           | `codex app-server`                                                                                                                       |
-| Claude Code                     | `claude` with stream-json input and output                                                                                               |
-| Pi                              | Pi 1.11 RPC with `--session-id` and `agent_settled`. The exposed tools are read, grep, find and ls. Extension discovery and MCP are off. |
-| AGY, Maki                       | Their existing ACP drivers                                                                                                               |
-| OpenCode, Kimi Code, Gemini CLI | `opencode acp`, `kimi acp`, `gemini --acp`                                                                                               |
+| Agent                           | Local interface                                                                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Codex                           | `codex app-server`                                                                                                      |
+| Claude Code                     | `claude` with stream-json input and output                                                                              |
+| Pi                              | `pi --mode rpc --session-id <id>` (Pi 1.11 with `agent_settled`). Pi controls tools, extensions, MCP and project trust. |
+| AGY, Maki                       | Their existing ACP drivers                                                                                              |
+| DeepSeek Harness (dsh)          | `dsh acp` with the ACP profile installed                                                                                |
+| OpenCode, Kimi Code, Gemini CLI | `opencode acp`, `kimi acp`, `gemini --acp`                                                                              |
 
 Only open trusted projects. Agent tools inherit the server account's file
 access and the CLI's own permission settings. Roamgate can show an approval

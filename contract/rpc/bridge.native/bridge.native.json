@@ -15,6 +15,8 @@
           "create_worktree",
           "state",
           "unwatch",
+          "options",
+          "configure",
           "send",
           "interrupt",
           "answer",
@@ -74,6 +76,14 @@
       "old_path": {
         "type": "string"
       },
+      "settings": {
+        "type": "object",
+        "properties": {
+          "model": { "type": ["string", "null"] },
+          "effort": { "type": ["string", "null"] },
+          "mode": { "type": ["string", "null"] }
+        }
+      },
       "attachment_id": {
         "type": "string"
       },
@@ -115,6 +125,8 @@
       "watch": {
         "type": "string"
       },
+      "settings": { "type": "object" },
+      "options": { "type": "object" },
       "worktrees": {
         "type": "array",
         "items": {

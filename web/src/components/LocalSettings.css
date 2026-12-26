@@ -1,0 +1,79 @@
+.native-app .local-compose-actions .local-settings-trigger {
+  gap: 6px;
+  font-size: 13px;
+  overflow: hidden;
+}
+.local-settings-trigger span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.local-settings-trigger svg:first-child {
+  flex: none;
+}
+.local-settings {
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 20px 70px #0003;
+}
+.local-settings::backdrop {
+  background: #080b125c;
+}
+.native-app .local-settings h2 {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.native-app .local-settings p {
+  font-size: 13px;
+  padding: 0;
+}
+.native-app .local-settings p[role] {
+  margin-top: 16px;
+}
+.local-settings label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-weight: 550;
+  font-size: 13px;
+  margin-top: 16px;
+}
+.local-settings label small {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.local-settings select {
+  width: 100%;
+  height: 40px;
+  padding-inline: 10px;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font: 400 14px var(--ui-font);
+}
+.local-settings footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+.local-settings footer button {
+  padding-inline: 16px;
+}
+@media (max-width: 760px) {
+  .local-settings select {
+    font-size: 16px;
+    height: 44px;
+  }
+  .native-app .local-settings-trigger {
+    gap: 4px;
+  }
+}

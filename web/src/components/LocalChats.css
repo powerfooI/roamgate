@@ -37,14 +37,9 @@
   margin-bottom: 15px;
   line-height: 1.55;
 }
-.local-line.is-tool,
 .local-line.is-notice {
   color: var(--muted);
   font-size: 13px;
-}
-.local-line.is-tool {
-  font-family: monospace;
-  margin-block: 6px;
 }
 .local-conversation > [role="alert"] {
   margin: 6px 18px;

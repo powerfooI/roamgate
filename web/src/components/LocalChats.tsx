@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import type { WorkspacePathInfo } from "../../../shared/workspacePath";
 
+import { groupTools, LocalTools } from "./LocalTools";
+import { LocalSettings } from "./LocalSettings";
 import { LocalPending } from "./LocalPending";
 import { outboxFor, queueLimit, type Draft } from "./localOutbox";
 import { localChatDraftKey } from "../terminalComposer";
@@ -182,6 +184,13 @@ export function Conversation({
   const stick = useRef(!positions.has(key));
   const [jump, setJump] = useState(!stick.current);
   const restored = useRef(false);
+  const rememberScroll = (el: HTMLDivElement) => {
+    if (!restored.current) return;
+    stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 50;
+    setJump(!stick.current);
+    if (stick.current) positions.delete(key);
+    else positions.set(key, el.scrollTop);
+  };
   const follow = () => {
     stick.current = true;
     setJump(false);
@@ -314,14 +323,19 @@ export function Conversation({
         <div
           className="local-chat-log"
           ref={transcript}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            if (!restored.current) return;
-            stick.current =
-              el.scrollHeight - el.clientHeight - el.scrollTop < 50;
-            setJump(!stick.current);
-            if (stick.current) positions.delete(key);
-            else positions.set(key, el.scrollTop);
+          onScroll={(e) => rememberScroll(e.currentTarget)}
+          onClickCapture={(e) => {
+            // Expanding history should keep the clicked row in view. Measure
+            // the new distance to the bottom before the resize observer runs.
+            if (
+              e.target instanceof Element &&
+              e.target.closest(".local-tools :is(button,summary)")
+            ) {
+              const log = e.currentTarget;
+              requestAnimationFrame(() => {
+                if (log === transcript.current) rememberScroll(log);
+              });
+            }
           }}
         >
           {!state && !offline && <p role="status">Loading conversation...</p>}
@@ -329,14 +343,16 @@ export function Conversation({
             <div className="local-chat-empty">
               <MessagesSquare size={28} />
               <h2>What would you like to work on?</h2>
-              <p>Your first message starts {chat.label} in this folder.</p>
+              <p>Send a message to {chat.label} in this folder.</p>
             </div>
           ) : null}
           <div ref={messages}>
-            {state?.messages.map((m, i) =>
-              m.role === "assistant" || m.role === "user" ? (
+            {groupTools(state?.messages ?? []).map((m, i) =>
+              Array.isArray(m) ? (
+                <LocalTools key={"tools-" + i} tools={m} />
+              ) : m.role === "assistant" || m.role === "user" ? (
                 <LocalMessage
-                  key={m.id ?? i}
+                  key={m.role + (m.id ?? i)}
                   chat={chat.id}
                   attachments={m.attachments}
                   user={m.role === "user"}
@@ -347,7 +363,6 @@ export function Conversation({
               ) : (
                 <div className={"local-line is-" + m.role} key={i}>
                   {m.text}
-                  {m.error ? " (failed)" : null}
                 </div>
               ),
             )}
@@ -476,6 +491,20 @@ export function Conversation({
             >
               {preview ? <Pencil size={16} /> : <MarkdownIcon />}
             </button>
+          )}
+          {state?.settings && (
+            <LocalSettings
+              key={chat.id}
+              chat={chat}
+              settings={state.settings}
+              disabled={
+                !ready ||
+                working ||
+                busy ||
+                pending.some((item) => item.phase === "sending")
+              }
+              sync={sync}
+            />
           )}
           <div className="local-submit">
             {pending.length >= queueLimit && (

@@ -164,16 +164,23 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
         })
         .unwrap_or_default();
     let mut model = model;
-    let model_option = |current: &str| {
+    let model_option = |current: &str, active: &str| {
         let mut offered = models.clone();
         if !offered.iter().any(|each| each == current) {
             offered.insert(0, current.to_owned());
         }
-        json!([{
+        let mut rows = json!([{
             "id": "model", "name": "Model", "category": "model", "type": "select",
             "currentValue": current,
             "options": offered.iter().map(|id| json!({"value": id, "name": id})).collect::<Vec<_>>(),
-        }])
+        }]);
+        if !modes.is_empty() && flavor.agent == "kimi" {
+            rows.as_array_mut().unwrap().push(json!({
+                "id":"mode","type":"select","currentValue":active,
+                "options":modes.iter().map(|id| json!({"value":id})).collect::<Vec<_>>(),
+            }));
+        }
+        rows
     };
     // `config_options: true` in the script: an agent of a flavor without
     // them that offers its models as the option too (AGY 1.x does both).
@@ -184,7 +191,7 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
         .unwrap_or(flavor.config_options);
     let ready = |session: &str, mode: &str, model: &str| {
         let mut result = if config_options {
-            json!({"sessionId": session, "configOptions": model_option(model)})
+            json!({"sessionId": session, "configOptions": model_option(model,mode)})
         } else {
             json!({"sessionId": session, "models": {"currentModelId": model}})
         };
@@ -335,12 +342,19 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
             }
             Some("session/set_config_option") => {
                 if let Some(asked) = message.pointer("/params/value").and_then(Value::as_str) {
-                    model = asked.to_owned();
+                    if flavor.agent == "kimi"
+                        && message.pointer("/params/configId").and_then(Value::as_str)
+                            == Some("mode")
+                    {
+                        mode = asked.to_owned();
+                    } else {
+                        model = asked.to_owned();
+                    }
                 }
                 answer(
                     &mut out,
                     &id,
-                    json!({"configOptions": model_option(&model)}),
+                    json!({"configOptions": model_option(&model,&mode)}),
                 );
             }
             Some("session/prompt") => {

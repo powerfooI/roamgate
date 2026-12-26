@@ -86,6 +86,18 @@ the CLI pipes, a `ConversationSession`, and one-shot permission requests.
 The bridge has no pane id to resolve and cannot redirect input to the
 currently selected Herdr connection. Node pages route these calls home.
 
+Opening settings starts the tab's CLI if needed and asks the driver for
+selectable models. The front validates saved overrides against that list,
+the model's supported reasoning levels and an allowlist of permission modes.
+Pi supplies its current model and thinking levels over NDJSON RPC. Kimi Code
+and DeepSeek Harness expose ACP `configOptions` on session open and after
+a change. The front keeps opaque provider ids intact and checks the
+acknowledged selection before saving. These three agents report thinking
+levels for the active model only.
+It serializes changes with sends and reapplies saved choices before accepting
+a new turn. A refused control fails the send. The message can only be written
+to the same process that received the controls.
+
 The browser separates the editable draft from a per-chat send queue. A retry
 reuses the original message id. On reconnect, the browser checks accepted
 message ids before sending the next queued turn. A reload restores pending
@@ -112,9 +124,15 @@ The CLI survives a browser disconnect and a core restart. A full server restart
 ends the process. The front restores private records from `local-chats/` under
 the data root without replaying input or approvals. A subsequent message asks
 the driver to continue the recorded agent session where supported. The agent
-owns its native history. Roamgate keeps the text, tool names and results of
-its local chats, with a 128 KiB input limit, a 1 MiB output budget per turn
-and a 4 MiB history threshold for accepting another turn.
+owns its native history. Local chats have a 128 KiB input limit, a 1 MiB
+output budget per turn and a 4 MiB history threshold for accepting another turn.
+
+Tool events with the same id in a turn update one row in place. Inputs over
+16 KiB are omitted and result text is clipped to 8 KiB, with a separate
+128 KiB detail budget per turn. The front masks common credential keys and
+recognizable secrets before retaining details. Treat saved transcripts as
+sensitive, since commands, file edits and output can contain private data.
+A turn ending without a tool result leaves that call incomplete or interrupted.
 
 ## Connection isolation
 
