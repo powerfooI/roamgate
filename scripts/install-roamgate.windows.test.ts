@@ -165,6 +165,7 @@ test.skipIf(process.platform !== "win32")(
               ROAMGATE_RELEASE_BASE_URL: `http://127.0.0.1:${host!.port}`,
               ROAMGATE_INSTALL_DIR: installDir,
               ROAMGATE_VERSION: undefined,
+              ROAMGATE_SETUP_HERDR: undefined,
               ROAMGATE_SKIP_HERDR: undefined,
               ROAMGATE_HERDR_SERVICE: undefined,
               FAKE_HERDR_LOG: herdrLog,
@@ -203,15 +204,19 @@ test.skipIf(process.platform !== "win32")(
         `Installed roamgate 1.0.0 to ${join(installDir, "roamgate.exe")}`,
       );
       expect(names()).toEqual(["roamgate-pi.exe", "roamgate.exe"]);
-      // Then Herdr: set up on x64; on ARM64, which has no Herdr release,
+      expect(herdrCalls()).toEqual([]);
+      ran = await install({ ROAMGATE_SETUP_HERDR: "1" });
+      expect(ran.exitCode, ran.stderr).toBe(0);
+      // Optional Herdr: set up on x64; on ARM64, which has no Herdr release,
       // a plain note instead.
       if (platform === "windows-x64") {
-        expect(ran.stdout).toContain(
-          "Setting up Herdr, the terminal server Roamgate runs on...",
-        );
+        expect(ran.stdout).toContain("Setting up optional Herdr terminals...");
         expect(herdrCalls()).toEqual(["herdr setup"]);
         // A failed scheduled task: the background start.
-        ran = await install({ FAKE_HERDR_SETUP: "1" });
+        ran = await install({
+          ROAMGATE_SETUP_HERDR: "1",
+          FAKE_HERDR_SETUP: "1",
+        });
         expect(ran.exitCode, ran.stderr).toBe(0);
         expect(ran.stdout).toContain(
           "No scheduled task could run Herdr: starting it in the background instead.",

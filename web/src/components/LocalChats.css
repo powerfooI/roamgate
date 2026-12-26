@@ -1,0 +1,126 @@
+.local-conversation {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.local-chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 24px;
+  overflow-wrap: anywhere;
+}
+.local-chat-empty {
+  text-align: center;
+  color: var(--muted);
+  margin: max(28px, 15%) auto 0;
+}
+.local-chat-empty h2 {
+  color: var(--text);
+  margin: 16px 0 8px;
+}
+.local-chat-empty svg {
+  color: var(--accent);
+}
+.local-line {
+  margin-bottom: 15px;
+  line-height: 1.55;
+}
+.local-line.is-user {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 88%;
+  background: var(--accent-soft);
+  border-radius: 14px 14px 4px 14px;
+  white-space: pre-wrap;
+  padding: 10px 15px;
+}
+.local-line.is-tool,
+.local-line.is-notice {
+  color: var(--muted);
+  font-size: 13px;
+}
+.local-line.is-tool {
+  font-family: monospace;
+  margin: 6px 0;
+}
+.local-conversation > [role="alert"] {
+  margin: 6px 18px;
+}
+.local-conversation > .agent-permission {
+  max-height: 45%;
+  overflow: auto;
+  margin: 0 auto;
+  width: min(820px, calc(100% - 32px));
+}
+.local-composer {
+  border: 1px solid var(--border);
+  padding: 10px;
+  border-radius: 14px;
+  align-items: flex-end;
+}
+.local-composer:focus-within {
+  border-color: var(--accent);
+}
+.local-composer textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  font: inherit;
+  line-height: 1.55;
+  color: inherit;
+}
+.local-composer button {
+  padding: 8px;
+  min-width: 36px;
+  border-radius: 10px;
+}
+.local-chat-log > * {
+  width: min(100%, 820px);
+  margin-left: auto;
+  margin-right: auto;
+}
+.local-chat-log .local-line.is-user {
+  margin-right: max(0px, calc((100% - 820px) / 2));
+}
+.local-chat-empty {
+  padding-top: 8dvh;
+}
+.local-chat-empty h2 {
+  font-size: 22px;
+  letter-spacing: -0.025em;
+}
+.local-chat-empty svg {
+  margin-bottom: 12px;
+}
+.local-composer {
+  display: flex;
+  gap: 10px;
+  width: min(820px, calc(100% - 36px));
+  margin: 16px auto 24px;
+  background: var(--panel);
+}
+@media (max-width: 760px) {
+  .local-chat-log {
+    padding: 14px;
+  }
+  .local-chat-empty h2 {
+    font-size: 19px;
+  }
+  .local-composer {
+    width: calc(100% - 20px);
+    margin: 8px auto calc(10px + env(safe-area-inset-bottom));
+  }
+  .local-composer textarea {
+    font-size: 16px;
+  }
+  .local-composer button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

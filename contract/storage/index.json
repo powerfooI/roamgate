@@ -92,6 +92,20 @@
       "description": "the results of browser calls sent with an idempotency_key: {version, keys: {<key>: {method, at, result}}}, 30 days, at most 2000 keys",
       "status": "typed"
     },
+    "data:local-acp.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/native.rs"],
+      "format": "json",
+      "description": "Host-configured ACP adapters keyed by name, each with an absolute program and optional string args. Read at server startup.",
+      "status": "inventoried"
+    },
+    "data:local-chats": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/native.rs"],
+      "format": "dir",
+      "description": "One private <id>.json per local conversation. Contains the canonical project directory, driver and session ids, timestamp, messages, running and archived flags. Live permissions and processes are never restored from disk.",
+      "status": "inventoried"
+    },
     "data:limit-resume.json": {
       "kind": "data",
       "used_in": ["server/src/limit-resume/store.ts"],

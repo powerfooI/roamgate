@@ -56,6 +56,7 @@ const HOME_METHODS: &[&str] = &[
     "connections.update",
     "connections.remove",
     "connections.set_default",
+    "bridge.native",
     "bridge.time_report",
 ];
 

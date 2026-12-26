@@ -150,6 +150,13 @@ function restoreDraft(storageKey: string): string {
   return text;
 }
 
+/** Native Chat uses the same logout boundary, with a tab-only JSON draft. */
+export function localChatDraftKey(id: string): string {
+  return (
+    DRAFT_STORAGE_PREFIX + JSON.stringify([draftLogoutEpoch, "native", id])
+  );
+}
+
 /** Remove sensitive drafts from this browser when its login session ends. */
 export function clearSavedTerminalComposerDrafts(): void {
   for (const storage of [roamgateLocalStorage, roamgateSessionStorage]) {

@@ -1,10 +1,8 @@
 # Install Roamgate: steps for a coding agent
 
 You are a coding agent asked to install Roamgate on the machine you run on.
-Roamgate is a browser workspace for the user's coding agents and terminals:
-one `roamgate` binary that serves a web page for them. Its installer also sets
-up [Herdr](https://herdr.dev), the terminal server underneath. Follow
-these steps in order and report what you did at each one.
+Roamgate is a browser workspace for coding agents. The server runs agent
+CLIs directly. Follow these steps in order and report what you did at each one.
 
 ## Rules
 
@@ -34,12 +32,6 @@ Windows (x86-64 and ARM64). On anything else, stop and tell the user.
 - `git --version`: Roamgate's review, Changes and worktree features need git.
   If it is missing, tell the user; installing it usually needs `sudo` or an
   administrator, so ask first.
-- Ask the user whether the installer may also set up Herdr, the terminal
-  server Roamgate runs on, as a background user service (it does by
-  default). If they decline, add `ROAMGATE_SKIP_HERDR=1` in step 3: on the
-  `sh` side of the pipe (`curl ... | ROAMGATE_SKIP_HERDR=1 sh`), or run
-  `$env:ROAMGATE_SKIP_HERDR = '1'` first in PowerShell.
-
 ## 3. Install Roamgate
 
 On Linux or macOS, run exactly:
@@ -58,34 +50,22 @@ The installer needs no `sudo`: it writes `roamgate` to `~/.local/bin` (`%LOCALAP
 directory is not on PATH, use the full path it printed for the next steps,
 and tell the user how to add it to PATH.
 
-Then, unless skipped, it sets up Herdr: when no `herdr` is found it downloads
-the Herdr release this Roamgate supports, checks its pinned checksum, and runs
-`herdr server` as a user service, or in the background where no user service
-can run it. If that part fails, Roamgate stays installed and the installer
-says what to run.
-
 ## 4. Check the install
 
 Run `roamgate --version` and report the version.
 
-## 5. Check that Herdr runs
+## 5. Choose a project
 
-Run:
-
-```bash
-roamgate herdr status
-```
-
-If it says Herdr is not running (the user skipped it, or the installer said
-the setup failed), ask the user before running `roamgate herdr setup`, which
-does the same setup as the installer. If they decline, point them to
-https://herdr.dev to install Herdr and start it themselves, then go on.
+The home page lets the user choose a trusted project folder and an installed,
+signed-in agent CLI. The first message starts that CLI. Only if the user
+requests terminal workspaces, ask before running `roamgate herdr setup` to
+install and start the optional terminal service.
 
 ## 6. Start Roamgate
 
 `{start}` runs the server in the foreground and must keep running. Start it
-so that it outlives your command, for example in another terminal or Herdr
-pane, or in the background with its output in a log file
+so that it outlives your command, for example in another terminal
+or in the background with its output in a log file
 (`nohup roamgate > ~/roamgate.log 2>&1 &` on Linux or macOS,
 `Start-Process roamgate -WindowStyle Hidden` on Windows). It listens on
 `127.0.0.1:8787`.
@@ -107,7 +87,6 @@ QR code for a phone.
 
 ## 8. Report
 
-Tell the user the Roamgate version installed, whether Herdr runs, how
-Roamgate was started and how to stop it, and the login link. Point them to
-the tutorial at {site}tutorial/ and to `roamgate doctor` if something does not
+Tell the user the Roamgate version installed, how Roamgate was started and
+how to stop it, and the login link. Point them to the tutorial at {site}tutorial/ and to `roamgate doctor` if something does not
 work.

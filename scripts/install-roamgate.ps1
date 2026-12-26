@@ -8,8 +8,8 @@
 # ROAMGATE_VERSION      X.Y.Z to install instead of the latest release
 # ROAMGATE_RELEASE_BASE_URL
 #                       a mirror holding the release assets in one directory
-# ROAMGATE_SKIP_HERDR   1: leave Herdr, the terminal server Roamgate runs
-#                       on, alone (`roamgate herdr setup` sets it up later)
+# ROAMGATE_SETUP_HERDR  1: also set up optional Herdr terminals
+# ROAMGATE_SKIP_HERDR   1: always leave Herdr alone
 # ROAMGATE_HERDR_SERVICE
 #                       0: start Herdr in the background, not as a
 #                       per-user scheduled task
@@ -235,12 +235,14 @@
   }
   if ($environment['ROAMGATE_SKIP_HERDR'] -eq '1') {
     Write-Output "Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run 'roamgate herdr setup' to set it up later."
+  } elseif ($environment['ROAMGATE_SETUP_HERDR'] -ne '1' -and !$environment['ROAMGATE_HERDR_SERVICE']) {
+    Write-Output 'Open Roamgate to start a project with an installed agent CLI.'
   } elseif ($platform -eq 'windows-arm64' -and !(Get-Command herdr.exe -ErrorAction SilentlyContinue)) {
-    Write-Output 'Herdr, the terminal server Roamgate runs on, has no Windows ARM64 release Roamgate can install.'
+    Write-Output 'Herdr has no Windows ARM64 release Roamgate can install.'
     Write-Output "Install Herdr yourself if it runs here (https://herdr.dev), then run 'roamgate herdr setup';"
     Write-Output 'or run Roamgate where Herdr runs: Linux, macOS or Windows x64.'
   } else {
-    Write-Output 'Setting up Herdr, the terminal server Roamgate runs on...'
+    Write-Output 'Setting up optional Herdr terminals...'
     if ($environment['ROAMGATE_HERDR_SERVICE'] -eq '0') {
       $herdrOk = Invoke-Roamgate @('herdr', 'setup', '--no-service')
     } else {

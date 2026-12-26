@@ -1,8 +1,29 @@
 # Roamgate Features
 
-A Web/PWA client for a running [Herdr](https://herdr.dev) server.
+A Web/PWA workspace for coding agents.
 [Install](./docs/DEPLOYMENT.md) | [Tutorial](./docs/TUTORIAL.md) |
 [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Local chats
+
+The home page opens **Native Chat**. Choose **Open project**, browse folders on
+the Roamgate server, choose an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents)
+and open a chat. The first message starts the CLI. Enter inserts a newline.
+Ctrl+Enter or Command+Enter sends the message. Drafts stay in this browser tab.
+
+- **Projects** groups chats by folder. Use **+** to start another chat in
+  the same project, including with a different agent.
+- **Chat** lets you check progress, answer questions, approve a tool once,
+  deny it or interrupt a turn. Wait for the turn to end before sending another
+  message. You can close the browser and continue from another device.
+- **Files** previews project files. **Changes** shows Git changes and diffs.
+  Both views are read-only.
+- Archiving an idle chat stops its process and removes it from the list.
+  Its local record remains on disk.
+
+For the terminal features below, choose **Herdr**
+in the sidebar. **Native Chat** takes you back to your projects. Switching
+views leaves both the chat and terminal running. Each keeps its own history.
 
 ## Workspace, Tab, and Pane Navigation
 

@@ -8,6 +8,8 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
+import { bridge } from "../api";
+import { projectsUrl } from "../workspaceRoute";
 import "./HerdrSetupCard.css";
 
 type SetupInfo = {
@@ -116,8 +118,8 @@ export function HerdrSetupCard({
         ? `Install Herdr ${info.verified_version}?`
         : "Start Herdr as a service?"
       : missing
-        ? "Your workspace starts here"
-        : "Bring your workspace online";
+        ? "Set up terminals"
+        : "Connect your terminals";
 
   return (
     <section
@@ -156,7 +158,7 @@ export function HerdrSetupCard({
             : confirming
               ? "This changes the machine running Roamgate, not your browser or a remote SSH host."
               : missing
-                ? "Herdr runs your terminals and agents. Set it up once, then manage your workspace from here."
+                ? "Herdr provides terminal workspaces. You can also return to your projects and chat with an agent directly."
                 : "Herdr is installed but isn't running. Start it in the background to reconnect your terminals and agents."}
         </p>
       </div>
@@ -243,15 +245,26 @@ export function HerdrSetupCard({
             </button>
           </div>
         ) : (
-          <button
-            ref={reviewButton}
-            type="button"
-            className="herdr-setup-primary"
-            onClick={() => setConfirming(true)}
-          >
-            {missing ? "Set up Herdr" : "Start Herdr"}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
+          <div className="herdr-setup-actions">
+            <button
+              type="button"
+              className="herdr-setup-primary"
+              onClick={() =>
+                window.location.assign(projectsUrl(bridge.nodeHomeOrigin))
+              }
+            >
+              Back to Native Chat
+            </button>
+            <button
+              ref={reviewButton}
+              type="button"
+              className="herdr-setup-cancel"
+              onClick={() => setConfirming(true)}
+            >
+              {missing ? "Set up Herdr" : "Start Herdr"}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
         )}
         <p className="herdr-setup-footnote">
           {confirming

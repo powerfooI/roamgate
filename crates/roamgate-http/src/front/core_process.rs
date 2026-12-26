@@ -41,6 +41,7 @@ pub struct CoreSetup {
     pub schedule_exit: super::ScheduleExit,
     /// The core's `voice.session_cookie`: a new login of the front's auth.
     pub session_cookie: super::SessionCookie,
+    pub local_chats: super::LocalChats,
 }
 
 #[derive(Clone)]
@@ -141,6 +142,7 @@ async fn run_once(
         sockets: sockets.clone(),
         schedule_exit: config.setup.schedule_exit.clone(),
         session_cookie: config.setup.session_cookie.clone(),
+        local_chats: config.setup.local_chats.clone(),
     });
     let peer = Peer::start(stream, handler, PeerOptions::front(config.clock.clone()));
     // The core hears the server's configuration (and starts the

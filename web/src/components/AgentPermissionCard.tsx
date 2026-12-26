@@ -49,8 +49,10 @@ function plainKey(event: KeyboardEvent): string | null {
 export function AgentPermissionCard({
   prompt,
   compact = false,
+  onAnswer,
 }: {
   prompt: AgentPermissionPrompt;
+  onAnswer?: (choice: AgentPromptAnswer) => Promise<void>;
   /** Over a terminal: one line of what it would do. */
   compact?: boolean;
 }) {
@@ -64,6 +66,7 @@ export function AgentPermissionCard({
   const answer = async (choice: AgentPromptAnswer) => {
     setBusy(true);
     try {
+      if (onAnswer) return await onAnswer(choice);
       if (!(await answerAgentPrompt(prompt.connectionId, prompt.id, choice)))
         store.notify({
           kind: "info",
@@ -99,7 +102,9 @@ export function AgentPermissionCard({
       />
     );
     // On a phone, a sheet above everything: no bar or layer can cover it.
-    return isMobileLayout() ? createPortal(form, document.body) : form;
+    return isMobileLayout() && !onAnswer
+      ? createPortal(form, document.body)
+      : form;
   }
 
   return (
