@@ -5,7 +5,9 @@ remote access, see the [tutorial](./TUTORIAL.md#networking).
 
 ## Requirements
 
-- A running Herdr server, or let Roamgate [set one up](#managed-herdr-setup).
+- [Local chats](#local-chat-agents) need a signed-in agent CLI on the server.
+  You can use them without a Herdr installation.
+- For terminal workspaces run Herdr or let Roamgate [set it up](#managed-herdr-setup).
   Roamgate uses Herdr's default sockets (`~/.config/herdr/herdr.sock` and
   `herdr-client.sock`; named pipes under `%APPDATA%\herdr\` on Windows).
 - Release binaries need nothing else: `roamgate` is one native (Rust)
@@ -22,7 +24,8 @@ remote access, see the [tutorial](./TUTORIAL.md#networking).
 
 ### Windows limits
 
-A server running on Windows serves its local Herdr only: it cannot open
+A Windows server supports local projects and optional local Herdr terminals.
+It cannot open
 [SSH profiles](#multiple-and-remote-herdr-connections), and `roamgate node`
 does not run there. A Windows machine reached over SSH from a Linux or macOS
 server gets terminals and Herdr operations; file, Git, worktree, worktree hook
@@ -71,25 +74,24 @@ There the installer and `roamgate update` need `curl` (`apk add curl`).
 curl -fsSL https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.sh | sh
 ```
 
-The installer then sets up Herdr ([managed Herdr setup](#managed-herdr-setup):
-`roamgate herdr setup`), unless `ROAMGATE_SKIP_HERDR=1`; where no user service
-can run it (a container, no user bus) it starts Herdr in the background
-instead (`roamgate herdr setup --no-service`). A Herdr failure leaves Roamgate
-installed and prints what to run. Under `sudo` it leaves Herdr to your own
-user. Add `~/.local/bin` to PATH if the installer says so, then:
+The default installation leaves Herdr untouched. For optional terminal
+workspaces you can run [`roamgate herdr setup`](#managed-herdr-setup) later.
+Add `~/.local/bin` to PATH if the installer says so.
 
 1. Run `roamgate` and keep it running. It serves on `http://localhost:8787`.
 2. In another terminal, run `roamgate url`. It prints the login link,
    `http://localhost:8787/?token=...`; open it in a browser, and the token in
    it logs you in. The login page also takes that token, which stays in
    `~/.config/roamgate/auth-token` (`roamgate auth show` tells where).
+3. Choose **Open project** and a [local agent](#local-chat-agents). For
+   terminal workspaces choose **Herdr** in the sidebar or
+   open `/?herdr=1`.
 
 `roamgate update` updates (or rerun the installer); `roamgate rollback` restores
 the previous binary (`roamgate.previous`).
 
 On Windows (10 1803 or later), the PowerShell installer does the same into
-`%LOCALAPPDATA%\Programs\roamgate` and prints how to add it to PATH; Herdr has
-no Windows ARM64 release, so there it says so and leaves Herdr to you:
+`%LOCALAPPDATA%\Programs\roamgate` and prints how to add it to PATH.
 
 ```powershell
 irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.ps1 | iex
@@ -112,6 +114,7 @@ or in the environment before `irm ... | iex` on Windows
 | Pin a version     | `ROAMGATE_VERSION=X.Y.Z sh` (no `v`; empty means latest)             |
 | Install directory | `sudo env ROAMGATE_INSTALL_DIR=/usr/local/bin sh`                    |
 | Release mirror    | `ROAMGATE_RELEASE_BASE_URL=<https URL of a flat asset directory> sh` |
+| Add terminals     | `ROAMGATE_SETUP_HERDR=1 sh`                                          |
 | Leave Herdr alone | `ROAMGATE_SKIP_HERDR=1 sh`                                           |
 | Herdr, no service | `ROAMGATE_HERDR_SERVICE=0 sh` (background, until the next reboot)    |
 
@@ -122,7 +125,50 @@ ROAMGATE_RELEASE_BASE_URL=<dir> sh`, or `$env:ROAMGATE_RELEASE_BASE_URL =
 '<dir>'` before `irm <dir>/install-roamgate.ps1 | iex`). CI runs these lines
 against each run's own packages this way (`cargo xtask getting-started`).
 
+## Local chat agents
+
+Start Roamgate as the account that runs your agent CLIs. The
+[project picker](../FEATURES.md#local-chats) lists supported drivers.
+Install and sign in to the chosen CLI separately, and check the server
+process's PATH if the first message reports a missing executable.
+
+| Agent | Local interface |
+| --- | --- |
+| Codex | `codex app-server` |
+| Claude Code | `claude` with stream-json input and output |
+| Pi | Pi 1.11 RPC with `--session-id` and `agent_settled`. The exposed tools are read, grep, find and ls. Extension discovery and MCP are off. |
+| AGY, Maki | Their existing ACP drivers |
+| OpenCode, Kimi Code, Gemini CLI | `opencode acp`, `kimi acp`, `gemini --acp` |
+
+Only open trusted projects. Agent tools inherit the server account's file
+access and the CLI's own permission settings. Roamgate can show an approval
+only when the agent asks. The working directory alone provides no sandbox.
+
+For another locally installed ACP adapter, the server owner can create
+`local-acp.json` under the Roamgate data root and restart Roamgate.
+
+```json
+{
+  "My agent": {
+    "program": "/opt/agents/my-adapter",
+    "args": ["acp"]
+  }
+}
+```
+
+Use an absolute executable path and a list of individual arguments.
+Choose only adapters you trust. Roamgate runs the configured program directly
+and does not install packages. The picker labels these entries **custom ACP**.
+Changing the adapter name, program or arguments changes its identity.
+Restore the original configuration to make its earlier chats available again.
+
 ## Managed Herdr setup
+
+During installation, `ROAMGATE_SETUP_HERDR=1` or an explicit
+`ROAMGATE_HERDR_SERVICE` setting opts into terminal setup.
+`ROAMGATE_SKIP_HERDR=1` overrides both. Under sudo, run the setup later as
+your own user. Windows ARM64 has no managed Herdr release. For a background
+process without a service use `roamgate herdr setup --no-service`.
 
 ```bash
 roamgate herdr setup

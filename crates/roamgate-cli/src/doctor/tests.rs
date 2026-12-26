@@ -115,10 +115,37 @@ async fn explains_a_port_held_by_another_process() {
 }
 
 #[tokio::test]
+async fn a_missing_optional_herdr_does_not_fail_a_local_install() {
+    let cli = TestCli::new();
+    cli.write_config("");
+    write_token(&cli, &"c".repeat(64));
+    let deps = DoctorDeps {
+        test_sockets: Box::new(|_, _| Box::pin(async { Err("ENOENT".to_owned()) })),
+        ..healthy()
+    };
+    let ran = doctor(&cli, &deps, &["--json"]).await;
+    assert_eq!(ran.code, 0);
+    assert_eq!(ran.check("Herdr")["status"], "skip");
+}
+
+#[tokio::test]
+async fn an_explicit_terminal_socket_still_has_to_work() {
+    let cli = TestCli::new();
+    cli.write_config("HERDR_SOCKET_PATH=/missing/test.sock\n");
+    let deps = DoctorDeps {
+        test_sockets: Box::new(|_, _| Box::pin(async { Err("ENOENT".to_owned()) })),
+        ..healthy()
+    };
+    let ran = doctor(&cli, &deps, &["--json"]).await;
+    assert_eq!(ran.check("Herdr")["status"], "fail");
+}
+
+#[tokio::test]
 async fn reports_an_unreachable_herdr_with_the_setup_command() {
     let cli = TestCli::new();
     cli.write_config("");
     let deps = DoctorDeps {
+        herdr_service: Box::new(|_| Ok((true, false))),
         test_sockets: Box::new(|_, _| Box::pin(async { Err("ENOENT".to_owned()) })),
         ..healthy()
     };

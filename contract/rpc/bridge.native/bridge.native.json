@@ -1,0 +1,157 @@
+{
+  "method": "bridge.native",
+  "family": "bridge.native",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/native.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "enum": [
+          "list",
+          "folders",
+          "create",
+          "state",
+          "send",
+          "interrupt",
+          "answer",
+          "archive",
+          "files",
+          "preview",
+          "changes",
+          "diff"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "message_id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "prompt_id": {
+        "type": "string"
+      },
+      "answer": {
+        "type": ["string", "object"]
+      },
+      "since": {
+        "type": "integer"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "old_path": {
+        "type": "string"
+      }
+    },
+    "required": ["op"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "prompts": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "from": {
+        "type": "integer"
+      },
+      "status": {
+        "type": "string"
+      },
+      "ok": {
+        "type": "boolean"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "title": {
+        "type": ["string", "null"]
+      },
+      "updated": {
+        "type": "integer"
+      },
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "unchanged": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "error": {
+        "type": ["string", "null"]
+      },
+      "parent": {
+        "type": ["string", "null"]
+      },
+      "directories": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "text": {
+        "type": ["string", "null"]
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    }
+  },
+  "status": "typed"
+}

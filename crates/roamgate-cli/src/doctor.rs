@@ -486,7 +486,15 @@ async fn herdr_check(context: &CliContext, setup: &ServiceSetup, deps: &DoctorDe
         ),
         Err(error) => {
             let explicit = setting(setup, "HERDR_SOCKET_PATH").is_some()
-                || setting(setup, "HERDR_CLIENT_SOCKET_PATH").is_some();
+                || setting(setup, "HERDR_CLIENT_SOCKET_PATH").is_some()
+                || setting(setup, "HERDR_SESSION").is_some();
+            if !explicit && managed.is_empty() && !std::path::Path::new(&control).exists() {
+                return Check::new(
+                    "Herdr",
+                    Status::Skip,
+                    "optional terminal server unavailable",
+                );
+            }
             Check::new(
                 "Herdr",
                 Status::Fail,
@@ -519,7 +527,7 @@ fn connections_check(context: &CliContext, setup: &ServiceSetup) -> Check {
                     },
                     registry.default_connection_id
                 ),
-                None => "default local connection only".into(),
+                None => "no saved terminal connections".into(),
             },
         ),
         Err(error) => Check::new(

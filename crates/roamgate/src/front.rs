@@ -479,7 +479,15 @@ pub async fn run(args: &[String], overrides: BTreeMap<String, String>) -> u8 {
     let exit_now = Arc::new(tokio::sync::Notify::new());
     // The front's auth, once the router holds it.
     let front_cell: Arc<std::sync::OnceLock<std::sync::Weak<Front>>> = Arc::default();
+    let chats = Arc::new(crate::native::Chats::new(data.clone(), clock.clone()));
     let setup = CoreSetup {
+        local_chats: {
+            let chats = chats.clone();
+            Arc::new(move |args| {
+                let chats = chats.clone();
+                Box::pin(async move { chats.call(args).await })
+            })
+        },
         test_clock: virtual_clock
             .clone()
             .map(|test| Arc::new(test) as roamgate_base::clock::SharedClock),
@@ -585,6 +593,7 @@ pub async fn run(args: &[String], overrides: BTreeMap<String, String>) -> u8 {
     };
     let _ = stop_core.send(true);
     let _ = core_task.await;
+    chats.shutdown().await;
     if let Some(task) = clock_server {
         task.abort();
     }

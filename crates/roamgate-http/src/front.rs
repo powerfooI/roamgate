@@ -201,6 +201,16 @@ pub type ScheduleExit = Arc<dyn Fn() + Send + Sync>;
 /// `voice.session_cookie`.
 pub type SessionCookie = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// Local chats belong to the long-lived front, across core replacements.
+pub type LocalChats = Arc<
+    dyn Fn(
+            Value,
+        )
+            -> roamgate_channel::peer::BoxFuture<Result<Value, roamgate_channel::protocol::RpcError>>
+        + Send
+        + Sync,
+>;
+
 /// The front's handler of the core's messages.
 pub struct FrontHandler {
     pub sockets: Sockets,
@@ -210,6 +220,7 @@ pub struct FrontHandler {
     /// A call handed to another device gets a login of the front's auth
     /// (`voice.session_cookie`).
     pub session_cookie: SessionCookie,
+    pub local_chats: LocalChats,
 }
 
 impl Handler for FrontHandler {
@@ -225,6 +236,9 @@ impl Handler for FrontHandler {
         _ctx: Ctx,
     ) -> roamgate_channel::peer::BoxFuture<Result<Value, roamgate_channel::protocol::RpcError>>
     {
+        if target == "bridge.native" {
+            return (self.local_chats)(_args);
+        }
         let exit = (target == "server.scheduleExit").then(|| self.schedule_exit.clone());
         let cookie = (target == "voice.session_cookie").then(|| self.session_cookie.clone());
         Box::pin(async move {

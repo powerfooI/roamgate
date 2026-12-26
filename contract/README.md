@@ -27,6 +27,31 @@ only; record mode (`bun run contract:record check`, which reads this
 directory through `record-check.ts`) and the parity suite tighten it into a
 `typed` one.
 
+## Local chats
+
+The default local terminal connection starts on the browser's first
+`connections.list` call on a fresh installation. `roamgate doctor` skips an
+absent optional terminal server. A broken explicit socket or managed Herdr
+service still fails the check.
+
+The home bridge forwards [bridge.native](rpc/bridge.native/bridge.native.json) to
+the front. It takes no connection or pane. `list` returns the available driver
+choices and unarchived chat summaries. `folders` inspects a local directory
+and returns its parent and subdirectories. `create` takes an agent key and an
+absolute cwd and returns a new chat without starting a CLI. Other operations
+take that chat's `id`. `files` lists a directory, `preview` returns file text,
+`changes` lists Git entries, and `diff` returns the selected entry's patch.
+Paths are relative to the saved root. Diff requests use the entry's `kind`,
+`path` and optional `old_path`. Text or directory replies can be truncated.
+
+`send` takes text and a stable `message_id` for retries.
+`state` returns the status, prompts, revision and messages. With the previous
+`revision` and message count `since`, an unchanged reply has only
+`unchanged: true`. Otherwise replace the messages starting at the returned
+zero-based `from`. `answer` consumes a live `prompt_id` once, with a one-time
+approval, denial, dismissal or question answers. `interrupt` requests a stop.
+`archive` closes an idle chat and removes it from the list.
+
 ## Ranger tool paging
 
 `tools/catalog.json` is the canonical Ranger tool schema and paging guidance.

@@ -10,7 +10,9 @@ import ReactDOM from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/vendor.css";
-import App from "./App";
+import NativeApp from "./NativeApp";
+import { terminalWorkspace } from "./workspaceRoute";
+import { lazyWithReload } from "./lazyWithReload";
 import { OverlayScrollbarLayer } from "./components/OverlayScrollbarLayer";
 
 class ErrorBoundary extends React.Component<
@@ -56,10 +58,27 @@ initializeShortcutPreferences();
 const stopInstanceNameSync = initializeInstanceName();
 if (import.meta.hot) import.meta.hot.dispose(stopInstanceNameSync);
 
+// A terminal workspace has its own lifetime. Its store, sockets, effects and
+// keyboard shortcuts are never mounted over a native project.
+const compatibility = terminalWorkspace(location, bridge.nodeHomeOrigin);
+const TerminalApp = lazyWithReload("terminal-workspace", () => import("./App"));
+if (!compatibility) {
+  window.addEventListener("hashchange", () => {
+    if (terminalWorkspace(location, bridge.nodeHomeOrigin)) location.reload();
+  });
+  bridge.connect();
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      {compatibility ? (
+        <React.Suspense fallback={null}>
+          <TerminalApp />
+        </React.Suspense>
+      ) : (
+        <NativeApp />
+      )}
       <OverlayScrollbarLayer />
     </ErrorBoundary>
   </React.StrictMode>,

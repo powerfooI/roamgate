@@ -1,0 +1,158 @@
+name: local chats outlive the client and never start a Herdr pane
+family: bridge
+tier: T1
+server:
+  herdr: false
+  files:
+    "${ROOT}/project/src/main.rs": "fn main() {}"
+  fakes:
+    codex:
+      turns:
+        - - method: item/commandExecution/requestApproval
+            id: 7
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              itemId: t1
+              command: cargo check
+              availableDecisions: [accept, decline]
+          - { $await_response: true }
+          - method: item/completed
+            params:
+              threadId: "{{thread_id}}"
+              turnId: "{{turn_id}}"
+              item: { type: agentMessage, id: m1, text: "{{decision}}" }
+        - - { $await_interrupt: true }
+    maki:
+      turns:
+        - - method: session/update
+            params:
+              sessionId: "{{session_id}}"
+              update:
+                sessionUpdate: agent_message_chunk
+                content: { type: text, text: "ACP reply" }
+    claude:
+      turns:
+        - - { type: result, subtype: success, is_error: false, result: "Claude replied" }
+steps:
+  - cli: [doctor, --offline, --json]
+    expect: { stdout_contains: "optional terminal server unavailable" }
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: list }
+    reply: { chats: [] }
+  - call: bridge.native
+    params: { op: folders, cwd: "${ROOT}/project" }
+    reply: { directories: ["{{contains:src}}"], error: null }
+  - call: bridge.native
+    params: { op: create, agent: shell, cwd: "${ROOT}/project" }
+    error: { message: Unsupported local agent }
+  - call: bridge.native
+    params: { op: create, agent: codex, cwd: "." }
+    error: { message: "{{contains:absolute project directory}}" }
+  - call: bridge.native
+    params: { op: create, agent: codex, cwd: "${ROOT}/project" }
+    reply: { status: stopped, messages: [], prompts: [] }
+    save: { chat: /result/id }
+  - call: bridge.native
+    params: { op: files, id: "${chat}" }
+    reply: { entries: [{ type: directory, name: src }] }
+  - call: bridge.native
+    params: { op: preview, id: "${chat}", path: src/main.rs }
+    reply: { text: "fn main() {}", truncated: false }
+  - call: bridge.native
+    params: { op: preview, id: "${chat}", path: ../outside }
+    error: { message: invalid file explorer path }
+  - sh: |
+      cd project && git init -q && git add src/main.rs && printf 'fn main() { run(); }\n' > src/main.rs
+  - call: bridge.native
+    params: { op: changes, id: "${chat}" }
+    reply: { entries: [{ path: src/main.rs, kind: staged }, { path: src/main.rs, kind: unstaged }] }
+  - call: bridge.native
+    params: { op: diff, id: "${chat}", kind: unstaged, path: src/main.rs }
+    reply: { text: "{{contains:+fn main() { run(); }}}" }
+  - call: bridge.native
+    params: { op: diff, id: "${chat}", kind: untracked, path: ../outside }
+    error: { message: invalid file explorer path }
+  - fake_calls: { program: codex, argv_match: "^app-server", count: 0 }
+  - call: bridge.native
+    params: { op: send, id: "${chat}", message_id: first, text: run }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: send, id: "${chat}", message_id: first, text: different }
+    error: { message: Message id already used }
+  - close: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: send, id: "${chat}", message_id: first, text: run }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    until: { status: blocked, prompts: [{ id: "{{string}}" }] }
+    reply: { messages: [{ role: user, text: run }] }
+    save: { permission: /result/prompts/0/id }
+  - call: bridge.native
+    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: always }
+    error: { message: Invalid answer }
+  - call: bridge.native
+    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
+    error: { message: This request has ended }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    until: { status: idle }
+    reply: { messages: [{ role: user, text: run }, { role: assistant, text: accept }] }
+  - call: bridge.native
+    params: { op: send, id: "${chat}", message_id: second, text: stop }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: interrupt, id: "${chat}" }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    until: { status: idle }
+  - call: bridge.native
+    params: { op: archive, id: "${chat}" }
+    reply: { archived: true }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    error: { message: Unknown local chat }
+  - call: bridge.native
+    params: { op: create, agent: claude, cwd: "${ROOT}/project" }
+    save: { claude: /result/id }
+  - call: bridge.native
+    params: { op: send, id: "${claude}", message_id: first, text: hello }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${claude}" }
+    until: { status: idle }
+    reply: { messages: [{ role: user, text: hello }, { role: assistant, text: Claude replied }] }
+  - fake_calls: { program: codex, argv_match: "^app-server", count: 1 }
+  - fake_calls: { program: claude, argv_match: "--session-id", count: 1 }
+
+  - call: bridge.native
+    params: { op: create, agent: maki, cwd: "${ROOT}/project" }
+    save: { acp: /result/id }
+  - call: bridge.native
+    params: { op: send, id: "${acp}", message_id: first, text: hello }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${acp}" }
+    until: { status: idle }
+    reply: { messages: [{ role: user }, { role: assistant, text: ACP reply }] }
+    save: { rev: /result/revision }
+  - call: bridge.native
+    params: { op: state, id: "${acp}", revision: "${rev}", since: 2 }
+    reply: { unchanged: true, $exact: true }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: state, id: "${acp}" }
+    reply: { status: stopped, messages: [{ role: user }, { role: assistant, text: ACP reply }] }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    error: { message: Unknown local chat }

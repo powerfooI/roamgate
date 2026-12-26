@@ -7,11 +7,10 @@
   </picture>
 </p>
 
-A **browser and PWA workspace** for your coding agents that brings their
-sessions, terminals, files, code reviews, and the work they owe you into one
-place. Check agent activity, inspect conversations, run commands, and review
-diffs from your browser. Work on any computer, then continue from your phone
-while your sessions keep running.
+Roamgate is a **browser and PWA workspace** for coding agents. Open a
+project, chat with an agent, approve tools, read files and review diffs.
+Roamgate runs the agent directly, so you can close the browser and pick up
+on your phone. [Herdr](https://herdr.dev) is optional for terminal workspaces.
 
 The release ships one native `roamgate` executable with the web app and
 Ranger's model clients built in. Linux/macOS hosts it reaches over SSH need
@@ -35,7 +34,9 @@ irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamg
 Then run `roamgate` and keep it running. In another terminal, `roamgate url`
 prints the login link (`http://localhost:8787/?token=...`): open it, and the
 token in it logs you in. `roamgate url --qr` shows a QR code for your phone,
-and `roamgate doctor` diagnoses problems.
+and `roamgate doctor` diagnoses problems. Choose **Open project**, select a
+trusted directory and an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents),
+then send your first message. Choose **Herdr** in the sidebar for terminal workspaces.
 [Deployment](./docs/DEPLOYMENT.md#install-a-release) covers pinned versions,
 mirrors, services, and updates.
 

@@ -266,6 +266,14 @@ pub(crate) async fn bridge(
     params: &Value,
 ) -> Option<Reply> {
     Some(match method {
+        "bridge.native" => match cx
+            .peer
+            .reverse_call(method, params.clone(), Default::default())
+            .await
+        {
+            Ok(result) => Reply::ok(result, "local-chat"),
+            Err(error) => Reply::error(error, "local-chat-error"),
+        },
         "connections.agent_tasks" => Reply::ok(
             agent_tasks(layer, cx, params).await,
             "connections-agent-tasks",

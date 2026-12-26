@@ -6,8 +6,8 @@ github_repository="powerfooI/roamgate"
 custom_release_base="${ROAMGATE_RELEASE_BASE_URL-${HERDR_GUI_RELEASE_BASE_URL:-}}"
 install_dir="${ROAMGATE_INSTALL_DIR-${HERDR_GUI_INSTALL_DIR:-$HOME/.local/bin}}"
 requested_version="${ROAMGATE_VERSION-${HERDR_GUI_VERSION:-}}"
-# Herdr, the terminal server Roamgate runs on: set up unless skipped, as a
-# user service unless ROAMGATE_HERDR_SERVICE=0 (then in the background).
+# Native projects need only Roamgate. Explicit terminal setup is optional.
+setup_herdr="${ROAMGATE_SETUP_HERDR:-}"
 skip_herdr="${ROAMGATE_SKIP_HERDR:-}"
 herdr_service="${ROAMGATE_HERDR_SERVICE:-1}"
 
@@ -292,10 +292,12 @@ fi
 # A failure leaves Roamgate installed and says what to run.
 if [ "$skip_herdr" = 1 ]; then
   printf 'Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run `roamgate herdr setup` to set it up later.\n'
+elif [ "$setup_herdr" != 1 ] && [ -z "${ROAMGATE_HERDR_SERVICE:-}" ]; then
+  printf 'Open Roamgate to start a project with an installed agent CLI.\n'
 elif [ -n "${SUDO_USER:-}" ] && [ "$(id -u 2>/dev/null || echo 1)" = 0 ]; then
   printf 'Herdr runs as your own user, not root: run `roamgate herdr setup` as %s, without sudo.\n' "$SUDO_USER"
 else
-  printf 'Setting up Herdr, the terminal server Roamgate runs on...\n'
+  printf 'Setting up optional Herdr terminals...\n'
   if [ "$herdr_service" = 0 ]; then
     herdr_ok=""
     "$target" herdr setup --no-service && herdr_ok=1

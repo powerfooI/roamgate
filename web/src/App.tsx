@@ -13,6 +13,7 @@ import { useMarkAgentsSeen } from "./agentSeen";
 import { useActivityPresence } from "./useActivityPresence";
 import { createPortal, flushSync } from "react-dom";
 import { bridge } from "./api";
+import { projectsUrl } from "./workspaceRoute";
 import {
   listenForTaskNotificationActivation,
   isNotificationTarget,
@@ -6693,6 +6694,17 @@ export default function App() {
         />
         <div className="topbar-actions">
           <NodeHomeStatus />
+          <button
+            type="button"
+            className="topbar-button"
+            title="Back to Native Chat"
+            onClick={() =>
+              window.location.assign(projectsUrl(bridge.nodeHomeOrigin))
+            }
+          >
+            <MessagesSquare size={18} />
+            {!mobile && "Native Chat"}
+          </button>
           <UsageChip compact={mobile} />
           {needsYouCount ? (
             <button

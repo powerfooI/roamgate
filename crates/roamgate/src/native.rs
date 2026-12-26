@@ -1,0 +1,629 @@
+//! Browser-independent local conversations. Only the home front owns these
+//! children. A chat id can never address a Herdr pane or a remote connection.
+mod direct;
+mod process;
+mod project;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use roamgate_base::clock::SharedClock;
+use roamgate_base::paths::{DataContext, random_uuid};
+use roamgate_base::private::read_private_file;
+use roamgate_channel::protocol::RpcError;
+use roamgate_conversation::behind::BehindWriter;
+use roamgate_conversation::driver::ProtocolDriver;
+use roamgate_conversation::session::{ConversationPrompt, ConversationSession, SessionOptions};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell, oneshot};
+
+type Result<T> = std::result::Result<T, RpcError>;
+type Directory = BTreeMap<String, Arc<Chat>>;
+
+type Driver = Arc<dyn ProtocolDriver>;
+type Registry = indexmap::IndexMap<String, Driver>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Adapter {
+    program: String,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+// Only the host can register an adapter. A browser sends its opaque key,
+// never the program, arguments, environment or installation instructions.
+fn drivers(data: &DataContext) -> Registry {
+    let mut drivers = Registry::new();
+    drivers.insert("codex".into(), roamgate_codex::codex_driver().protocol);
+    drivers.insert(
+        "claude".into(),
+        roamgate_claude::conversation::claude_driver().protocol,
+    );
+    for (program, name, args) in [
+        ("pi", "Pi (read-only tools)", vec![]),
+        ("opencode", "OpenCode", vec!["acp"]),
+        ("kimi", "Kimi Code", vec!["acp"]),
+        ("gemini", "Gemini CLI", vec!["--acp"]),
+    ] {
+        drivers.insert(
+            program.into(),
+            Arc::new(direct::Direct {
+                program: program.into(),
+                name: name.into(),
+                args: args.into_iter().map(String::from).collect(),
+            }),
+        );
+    }
+    drivers.insert("agy".into(), roamgate_agy::agy_driver().protocol);
+    drivers.insert("maki".into(), roamgate_maki::maki_driver().protocol);
+    let path = data.data_root().join("local-acp.json");
+    if data.assert_safe_data_path(&path).is_ok()
+        && let Ok(Some(bytes)) = read_private_file(&path, 64 * 1024, "Local ACP configuration")
+        && let Ok(entries) = serde_json::from_slice::<BTreeMap<String, Adapter>>(&bytes)
+    {
+        for (name, adapter) in entries {
+            if !Path::new(&adapter.program).is_absolute() || name.trim().is_empty() {
+                continue;
+            }
+            use sha2::{Digest, Sha256};
+            let key = json!([name, adapter.program, adapter.args]).to_string();
+            let id = format!("acp-{:x}", Sha256::digest(key));
+            drivers.insert(
+                id,
+                Arc::new(direct::Direct {
+                    name: format!("{name} (custom ACP)"),
+                    program: adapter.program,
+                    args: adapter.args,
+                }),
+            );
+        }
+    }
+    drivers
+}
+
+fn field<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
+    args[key]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| RpcError::new(format!("Missing {key}")))
+}
+
+async fn project(cwd: &str) -> Result<String> {
+    if Path::new(cwd).is_absolute()
+        && let Ok(path) = tokio::fs::canonicalize(cwd).await
+        && tokio::fs::metadata(&path).await.is_ok_and(|s| s.is_dir())
+        && let Some(path) = path.to_str()
+    {
+        return Ok(path.to_owned());
+    }
+    Err(RpcError::new(
+        "Choose an existing absolute project directory on this server",
+    ))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    id: String,
+    agent: String,
+    cwd: String,
+    session_id: String,
+    updated: i64,
+    messages: Vec<Value>,
+    archived: bool,
+    running: bool,
+    // Keep already accepted history readable even with very verbose agents.
+    #[serde(skip)]
+    output_bytes: usize,
+    #[serde(skip)]
+    truncated: bool,
+}
+
+const MAX_HISTORY: usize = 4 * 1024 * 1024;
+const MAX_OUTPUT: usize = 1024 * 1024;
+
+struct Pending {
+    card: Value,
+    answer: oneshot::Sender<Value>,
+}
+
+struct View {
+    epoch: String,
+    revision: AtomicU64,
+    record: Mutex<Record>,
+    prompts: Mutex<BTreeMap<String, Pending>>,
+    writer: Arc<BehindWriter>,
+    clock: SharedClock,
+}
+
+impl View {
+    fn save(self: &Arc<Self>) {
+        let view = self.clone();
+        self.writer.write(Box::new(move || {
+            serde_json::to_string(&*view.record.lock().unwrap()).unwrap()
+        }));
+    }
+
+    fn event(self: &Arc<Self>, event: Value) {
+        let mut record = self.record.lock().unwrap();
+        let kind = event["type"].as_str().unwrap_or_default();
+        let text = event["text"].as_str().unwrap_or_default();
+        // JSON-escaped text plus block keys still fits the private file limit.
+        // A result or exit must always release the turn, even at the limit.
+        if matches!(
+            kind,
+            "delta" | "block_stop" | "tool_use" | "notice" | "result"
+        ) {
+            let bytes = text.len()
+                + ["name", "message_id", "tool_use_id"]
+                    .iter()
+                    .filter_map(|key| event[*key].as_str())
+                    .map(str::len)
+                    .sum::<usize>()
+                + 128;
+            record.output_bytes = record.output_bytes.saturating_add(bytes);
+            if record.output_bytes > MAX_OUTPUT {
+                if !record.truncated {
+                    record.truncated = true;
+                    record.messages.push(json!({"role":"notice","text":"Output limit reached. Further output for this turn is hidden."}));
+                    self.revision.fetch_add(1, Ordering::Relaxed);
+                }
+                if kind != "result" {
+                    return;
+                }
+            }
+        }
+        let running = record.running;
+        let truncated = record.truncated;
+        let messages = &mut record.messages;
+        let mut save = true;
+        match kind {
+            "delta" | "block_stop" if !text.is_empty() => {
+                let key = json!([event["message_id"], event["index"]]);
+                let previous = messages
+                    .iter_mut()
+                    .rev()
+                    .take_while(|m| m["role"] != "user")
+                    .find(|m| m["key"] == key);
+                save = event["type"] == "block_stop";
+                if let Some(message) = previous {
+                    if save {
+                        message["text"] = json!(text);
+                    } else if let Value::String(value) = &mut message["text"] {
+                        value.push_str(text);
+                    }
+                } else {
+                    messages.push(json!({"role":"assistant","key":key,"text":text}));
+                }
+            }
+            "tool_use" => messages
+                .push(json!({"role":"tool","text":event["name"], "id":event["tool_use_id"]})),
+            "tool_result" => {
+                if let Some(tool) = messages
+                    .iter_mut()
+                    .rev()
+                    .find(|m| m["role"] == "tool" && m["id"] == event["tool_use_id"])
+                {
+                    tool["error"] = event["is_error"].clone();
+                }
+            }
+            "notice" => messages.push(json!({"role":"notice","text":text})),
+            "result" => {
+                if event["interrupted"] == true {
+                    messages.push(json!({"role":"notice","text":"Interrupted"}));
+                } else if !truncated
+                    && (event["is_error"] == true
+                        || (!text.is_empty()
+                            && !messages
+                                .iter()
+                                .rev()
+                                .take_while(|m| m["role"] != "user")
+                                .any(|m| m["role"] == "assistant")))
+                {
+                    let role = if event["is_error"] == true {
+                        "notice"
+                    } else {
+                        "assistant"
+                    };
+                    messages.push(json!({"role":role,"text":text}));
+                }
+                record.running = false;
+            }
+            "status" if event["status"] == "stopped" && running => {
+                messages.push(
+                    json!({"role":"notice","text":"Agent stopped before completing the turn."}),
+                );
+                record.running = false;
+            }
+            _ => return,
+        }
+        record.updated = self.clock.now();
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        drop(record);
+        if save {
+            self.save();
+        }
+    }
+
+    async fn ask(self: Arc<Self>, prompt: ConversationPrompt) -> Option<Value> {
+        let id = random_uuid();
+        let (answer, rx) = oneshot::channel();
+        let now = self.clock.now();
+        let card = json!({"id":id,"tool":prompt.tool,"input":prompt.input,"questions":prompt.questions,
+            "createdAt":roamgate_base::log::iso_millis(now),
+            "expiresAt":(prompt.timeout_ms>0).then(||roamgate_base::log::iso_millis(now + prompt.timeout_ms as i64))});
+        self.prompts
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Pending { card, answer });
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        let result = tokio::select! {
+            biased;
+            _ = prompt.signal.cancelled() => None,
+            _ = roamgate_conversation::time::sleep_ms(&*self.clock, prompt.timeout_ms), if prompt.timeout_ms > 0 => None,
+            value = rx => value.ok(),
+        };
+        self.prompts.lock().unwrap().remove(&id);
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        result
+    }
+
+    fn answer(&self, args: &Value) -> Result<()> {
+        let id = field(args, "prompt_id")?;
+        let mut prompts = self.prompts.lock().unwrap();
+        let stale = || RpcError::new("This request has ended");
+        let question = prompts.get(id).ok_or_else(stale)?.card["questions"].is_array();
+        let answer = &args["answer"];
+        if !(answer == "deny"
+            || answer == "dismiss"
+            || (!question && answer == "allow")
+            || (question
+                && answer["answers"]
+                    .as_object()
+                    .is_some_and(|a| !a.is_empty() && a.values().all(Value::is_string))))
+        {
+            return Err(RpcError::new("Invalid answer"));
+        }
+        prompts
+            .remove(id)
+            .unwrap()
+            .answer
+            .send(answer.clone())
+            .map_err(|_| stale())
+    }
+}
+
+struct Chat {
+    label: String,
+    view: Arc<View>,
+    session: ConversationSession,
+    action: AsyncMutex<()>,
+}
+
+impl Chat {
+    fn new(mut record: Record, data: &DataContext, clock: SharedClock, driver: Driver) -> Self {
+        let label = driver.display_name().to_owned();
+        if record.running {
+            record.messages.push(json!({"role":"notice","text":"Server restarted. Check the project before continuing."}));
+            record.running = false;
+        }
+        let path = data
+            .data_root()
+            .join("local-chats")
+            .join(format!("{}.json", record.id));
+        let view = Arc::new(View {
+            epoch: random_uuid(),
+            revision: AtomicU64::new(1),
+            record: Mutex::new(record),
+            prompts: Mutex::default(),
+            clock: clock.clone(),
+            writer: BehindWriter::new(path, data.clone()),
+        });
+        let events = view.clone();
+        let asks = view.clone();
+        let r = view.record.lock().unwrap();
+        let mut options = SessionOptions::new(
+            "",
+            &r.session_id,
+            &r.cwd,
+            Arc::new(process::Local(driver.clone())),
+            Arc::new(move |event| events.event(Value::Object(event))),
+            Arc::new(move |prompt| {
+                let view = asks.clone();
+                Box::pin(async move { Ok(view.ask(prompt).await) })
+            }),
+            Arc::new(|_| Box::pin(async { Err("Text only".into()) })),
+            clock,
+            driver,
+        );
+        drop(r);
+        let ids = view.clone();
+        options.on_session_id = Some(Arc::new(move |id, _| {
+            ids.record.lock().unwrap().session_id = id.to_owned();
+            ids.save();
+        }));
+        Self {
+            label,
+            view,
+            session: ConversationSession::new(options),
+            action: AsyncMutex::new(()),
+        }
+    }
+
+    fn summary(&self) -> Value {
+        let status = self.session.state();
+        let r = self.view.record.lock().unwrap();
+        json!({"id":r.id, "agent":r.agent, "label":self.label, "cwd":r.cwd, "updated":r.updated, "status":status["status"],
+            "title":r.messages.first().and_then(|m| m["text"].as_str()).map(|v| v.chars().take(60).collect::<String>())})
+    }
+
+    fn state(&self, args: &Value) -> Value {
+        let rev = self.view.revision.load(Ordering::Relaxed);
+        let mut value = self.summary();
+        let stamp = format!(
+            "{}-{rev}-{}",
+            self.view.epoch,
+            value["status"].as_str().unwrap_or_default()
+        );
+        if args["revision"] == stamp {
+            return json!({"unchanged":true});
+        }
+        value["revision"] = json!(stamp);
+        let since = args["revision"]
+            .as_str()
+            .filter(|id| id.starts_with(&self.view.epoch))
+            .and_then(|_| args["since"].as_u64());
+        let prompts = self.view.prompts.lock().unwrap();
+        value["prompts"] = Value::Array(prompts.values().map(|p| p.card.clone()).collect());
+        drop(prompts);
+        let r = self.view.record.lock().unwrap();
+        // Re-send the current turn (earlier blocks can still be corrected).
+        let start = r
+            .messages
+            .iter()
+            .rposition(|m| m["role"] == "user")
+            .unwrap_or(0);
+        let from = since.unwrap_or_default().min(start as u64) as usize;
+        value["from"] = json!(from);
+        value["messages"] = json!(&r.messages[from..]);
+        value
+    }
+
+    async fn send(&self, args: &Value) -> Result<()> {
+        let id = field(args, "message_id")?;
+        let text = field(args, "text")?.trim();
+        if id.len() > 128 || text.len() > 128 * 1024 {
+            return Err(RpcError::new("Message too long"));
+        }
+        let cwd = {
+            let r = self.view.record.lock().unwrap();
+            if let Some(m) = r
+                .messages
+                .iter()
+                .find(|m| m["role"] == "user" && m["id"] == id)
+            {
+                return if m["text"] == text {
+                    Ok(())
+                } else {
+                    Err(RpcError::new("Message id already used"))
+                };
+            }
+            if serde_json::to_vec(&r.messages).unwrap().len() > MAX_HISTORY {
+                return Err(RpcError::new(
+                    "Chat history is full. Start another local chat to continue.",
+                ));
+            }
+            r.cwd.clone()
+        };
+        if self.session.busy() {
+            return Err(RpcError::new(
+                "Wait for the current turn or interrupt it first",
+            ));
+        }
+        if project(&cwd).await? != cwd {
+            return Err(RpcError::new("Project directory changed"));
+        }
+        self.session
+            .ensure_process(false)
+            .await
+            .map_err(RpcError::new)?;
+        {
+            let mut r = self.view.record.lock().unwrap();
+            r.messages.push(json!({"role":"user","text":text,"id":id}));
+            r.updated = self.view.clock.now();
+            r.running = true;
+            r.output_bytes = 0;
+            r.truncated = false;
+            self.view.revision.fetch_add(1, Ordering::Relaxed);
+        }
+        self.view.save();
+        if let Err(error) = self.session.send(text, vec![], Some(id.into())).await {
+            self.view
+                .event(json!({"type":"result","text":error,"is_error":true}));
+            return Err(RpcError::new(error));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct Chats {
+    drivers: Registry,
+    data: DataContext,
+    clock: SharedClock,
+    directory: OnceCell<AsyncMutex<Directory>>,
+}
+
+impl Chats {
+    pub fn new(data: DataContext, clock: SharedClock) -> Self {
+        Self {
+            drivers: drivers(&data),
+            data,
+            clock,
+            directory: OnceCell::new(),
+        }
+    }
+
+    async fn load(&self) -> Result<AsyncMutex<Directory>> {
+        let mut chats = Directory::new();
+        let path = self.data.data_root().join("local-chats");
+        let mut files = match tokio::fs::read_dir(path).await {
+            Ok(files) => files,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(AsyncMutex::default()),
+            Err(e) => return Err(RpcError::new(e.to_string())),
+        };
+        while let Some(entry) = files
+            .next_entry()
+            .await
+            .map_err(|e| RpcError::new(e.to_string()))?
+        {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "json")
+                && self.data.assert_safe_data_path(&path).is_ok()
+                && let Ok(Ok(Some(bytes))) = tokio::task::spawn_blocking({
+                    let path = path.clone();
+                    move || read_private_file(&path, 16 * 1024 * 1024, "Local chat")
+                })
+                .await
+                && let Ok(r) = serde_json::from_slice::<Record>(&bytes)
+                && !r.archived
+                && path.file_stem() == Some(std::ffi::OsStr::new(&r.id))
+            {
+                let id = r.id.clone();
+                if let Some(driver) = self.drivers.get(&r.agent) {
+                    let chat = Chat::new(r, &self.data, self.clock.clone(), driver.clone());
+                    chats.insert(id, Arc::new(chat));
+                }
+            }
+        }
+        Ok(AsyncMutex::new(chats))
+    }
+
+    pub async fn call(&self, args: Value) -> Result<Value> {
+        let op = field(&args, "op")?;
+        if op == "folders" {
+            let local = project::local();
+            let info = roamgate_workspace::path::inspect_workspace_path(
+                args.get("cwd"),
+                &local,
+                cfg!(windows),
+                true,
+            )
+            .await
+            .map_err(|e| RpcError::new(e.message))?;
+            let parent = Path::new(&info.path).parent().and_then(Path::to_str);
+            return Ok(
+                json!({"path":info.path,"error":info.error,"directories":info.directories,"parent":parent}),
+            );
+        }
+        let directory = self.directory.get_or_try_init(|| self.load()).await?;
+        if op == "list" {
+            let mut chats: Vec<_> = directory
+                .lock()
+                .await
+                .values()
+                .map(|c| c.summary())
+                .collect();
+            chats.sort_by_key(|c| std::cmp::Reverse(c["updated"].as_i64()));
+            let agents: Vec<_> = self
+                .drivers
+                .iter()
+                .map(|(id, driver)| json!({"id":id,"label":driver.display_name()}))
+                .collect();
+            return Ok(json!({"chats":chats,"agents":agents}));
+        }
+        if op == "create" {
+            let agent = field(&args, "agent")?;
+            let driver = self
+                .drivers
+                .get(agent)
+                .ok_or_else(|| RpcError::new("Unsupported local agent"))?;
+            let session_id = driver.new_session_id();
+            let cwd = project(field(&args, "cwd")?).await?;
+            let id = random_uuid();
+            let record = Record {
+                id: id.clone(),
+                agent: agent.to_owned(),
+                cwd,
+                session_id,
+                updated: self.clock.now(),
+                messages: vec![],
+                archived: false,
+                running: false,
+                output_bytes: 0,
+                truncated: false,
+            };
+            let bytes = serde_json::to_vec(&record).unwrap();
+            let chat = Arc::new(Chat::new(
+                record,
+                &self.data,
+                self.clock.clone(),
+                driver.clone(),
+            ));
+            self.data
+                .replace_data_file_async(chat.view.writer.path(), bytes, 0o600)
+                .await
+                .map_err(|err| RpcError::new(format!("Unable to create local chat: {err}")))?;
+            let reply = chat.state(&Value::Null);
+            directory.lock().await.insert(id, chat);
+            return Ok(reply);
+        }
+        let id = field(&args, "id")?;
+        let chat = directory
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .ok_or_else(|| RpcError::new("Unknown local chat"))?;
+        if matches!(op, "files" | "preview" | "changes" | "diff") {
+            let root = chat.view.record.lock().unwrap().cwd.clone();
+            return project::inspect(root, id, op, &args).await;
+        }
+        if op == "state" {
+            return Ok(chat.state(&args));
+        }
+        let _action = chat.action.lock().await;
+        if chat.view.record.lock().unwrap().archived {
+            return Err(RpcError::new("Chat archived"));
+        }
+        match op {
+            "send" => chat.send(&args).await?,
+            "interrupt" => {
+                chat.session.interrupt().await.map_err(RpcError::new)?;
+            }
+            "answer" => chat.view.answer(&args)?,
+            "archive" => {
+                if chat.session.busy() {
+                    return Err(RpcError::new("Interrupt this chat before archiving"));
+                }
+                chat.session.stop().await;
+                chat.session.dispose(false);
+                chat.view.record.lock().unwrap().archived = true;
+                chat.view.save();
+                chat.view.writer.flush().await;
+                directory.lock().await.remove(id);
+                return Ok(json!({"archived":true}));
+            }
+            _ => return Err(RpcError::new("Unknown local chat operation")),
+        }
+        Ok(json!({"ok":true}))
+    }
+
+    pub async fn shutdown(&self) {
+        let Some(chats) = self.directory.get() else {
+            return;
+        };
+        let chats = std::mem::take(&mut *chats.lock().await);
+        futures_util::future::join_all(chats.into_values().map(|chat| async move {
+            chat.session.dispose(false);
+            chat.view.save();
+            chat.view.writer.flush().await;
+        }))
+        .await;
+    }
+}
+
+#[cfg(test)]
+mod tests;

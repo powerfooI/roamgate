@@ -148,6 +148,7 @@ function runInstaller(
         ROAMGATE_RELEASE_BASE_URL: undefined,
         ROAMGATE_INSTALL_DIR: undefined,
         ROAMGATE_VERSION: undefined,
+        ROAMGATE_SETUP_HERDR: undefined,
         ROAMGATE_SKIP_HERDR: undefined,
         ROAMGATE_HERDR_SERVICE: undefined,
         SUDO_USER: undefined,
@@ -282,17 +283,24 @@ describe("release installer", () => {
 
   test("sets up Herdr as a user service after installing", () => {
     const fixture = createInstallerFixture();
-    const result = runInstaller(fixture);
+    expect(runInstaller(fixture).exitCode).toBe(0);
+    expect(herdrCalls(fixture)).toEqual([]);
+    const result = runInstaller(fixture, undefined, {
+      ROAMGATE_SETUP_HERDR: "1",
+    });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toContain(
-      "Setting up Herdr, the terminal server Roamgate runs on...",
+      "Setting up optional Herdr terminals...",
     );
     expect(herdrCalls(fixture)).toEqual(["herdr setup"]);
   });
 
   test("starts Herdr in the background when no user service can run it", () => {
     const fixture = createInstallerFixture();
-    const result = runInstaller(fixture, undefined, { FAKE_HERDR_SETUP: "1" });
+    const result = runInstaller(fixture, undefined, {
+      ROAMGATE_SETUP_HERDR: "1",
+      FAKE_HERDR_SETUP: "1",
+    });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toContain(
       "No user service could run Herdr: starting it in the background instead.",
@@ -307,6 +315,7 @@ describe("release installer", () => {
   test("a failed Herdr setup leaves Roamgate installed and says what to run", () => {
     const fixture = createInstallerFixture();
     const result = runInstaller(fixture, undefined, {
+      ROAMGATE_SETUP_HERDR: "1",
       FAKE_HERDR_SETUP: "1",
       FAKE_HERDR_BACKGROUND: "1",
     });

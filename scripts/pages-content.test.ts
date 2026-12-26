@@ -41,7 +41,7 @@ describe("tutorial Markdown", () => {
     const { content } = await renderTutorial(markdown);
     expect(template).toContain('<html lang="en">');
     expect(content).toContain(
-      "From your first terminal to a workspace that travels",
+      "From your first chat to a workspace that travels",
     );
     expect(controls).toContain('button.textContent = "Copy command"');
     expect(controls).toContain("Self-check:");

@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.148
+
+inventory: a894ec03994b615753433386481c95ce34bb2b54cfc0f1a03cc673e916dfbbd4
+
+The home front runs local conversations without a Herdr pane.
+
+- Browser RPC and core reverse call `bridge.native` manage projects,
+  read-only files and diffs, messages, approvals, interruptions and archives.
+- A fresh server waits for `connections.list` before connecting the default
+  local Herdr profile. Doctor skips an absent optional terminal server.
+- Storage adds `data:local-chats` and the optional `data:local-acp.json`.
+- The front starts Codex, Claude Code, Pi and ACP agents over stdio.
+
 ## 1.147
 
 inventory: c686af66ccfa70a1fd1551732a46f360bb372ecd35d7f417d02c519fcf82f8ac

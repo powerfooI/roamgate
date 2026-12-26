@@ -121,6 +121,7 @@ async fn setup_with(with_core: bool, node_origins: NodeOrigins) -> Setup {
                 sockets: sockets.clone(),
                 schedule_exit: Arc::new(|| {}),
                 session_cookie: Arc::new(|| None),
+                local_chats: Arc::new(|_| unreachable!()),
             }),
             PeerOptions::core(shared(&clock)),
         );
@@ -446,6 +447,7 @@ async fn the_core_s_schedule_exit_is_the_front_s_and_nothing_else() {
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }),
             session_cookie: Arc::new(|| None),
+            local_chats: Arc::new(|_| unreachable!()),
         }),
         PeerOptions::front(shared(&clock)),
     );

@@ -258,6 +258,11 @@ export class RoutedBridge {
     return home && sharesSiteWithHome(this.pageOrigin(), home) ? home : null;
   }
 
+  /** Available before the socket hello, including nodes on a different site. */
+  get nodeHomeOrigin(): string | null {
+    return this.node?.home ?? this.announced?.home ?? null;
+  }
+
   /** The node this page was served by, and how its home is reached. */
   get nodeHome(): NodeHomeState | null {
     if (!this.node) return null;

@@ -10,20 +10,22 @@ for the trust model.
 Browser (React + Vite)
    | same-origin HTTP / WebSocket
    v
-Bridge front (roamgate: port, TLS, auth, web app, socket framing)
-   | internal channel (Unix socket or named pipe)
+Bridge front (port, TLS, auth, web app, socket framing) --> local agent CLIs
+   ^ internal channel (Unix socket or named pipe)
    v
-Bridge core (roamgate core: every family) --> Herdr sockets
+Bridge core (RPC families) --> optional Herdr sockets
 ```
 
-The bridge is one Rust binary (`crates/roamgate`) run as two processes: the
-front holds the port and spawns its core, which serves every RPC, route and
-socket message and talks to Herdr; the core is restarted with a growing
-delay if it exits, its browser sockets closed. The channel and the
-families it routes to are specified in `contract/wire/core-channel.md`.
+The Rust binary (`crates/roamgate`) runs as two processes. The front holds
+the port, owns Native Chat processes and spawns the core. The core handles
+browser RPC, routes and socket messages. It delegates Native Chat operations
+to the front and connects to Herdr for terminal workspaces. When the core
+exits the front closes its browser sockets and restarts the core with a
+growing delay. The channel and the families it routes to are specified in
+`contract/wire/core-channel.md`.
 Ranger uses Rust HTTP clients for model APIs and existing A2A agents.
 
-Browsers cannot open Unix sockets or named pipes, so the bridge connects to
+For Herdr workspaces the bridge connects to
 `herdr.sock` (NDJSON control) and `herdr-client.sock` (binary terminal traffic).
 It also serves the frontend and owns authentication, local/SSH runtimes, host
 operations, notifications, health, and updates. React owns presentation and
@@ -54,6 +56,38 @@ merged or closed ones; CLI logins and project ids are kept 10 and 30 minutes.
 The sidebar asks a badge again only when its age passes 3 minutes (open), 5
 (no request), 30 (merged or closed) or 10 (no CLI or login), whichever
 connection or workspace is shown, and nothing while the page is hidden.
+
+## Local chat ownership
+
+The home page at `/` opens projects, with `?chat=<id>` selecting a conversation.
+It connects the bridge without loading the terminal application. The terminal
+workspace loads on `/?herdr=1`, existing work, task and review links, and node
+pages. On a fresh server the implicit local Herdr connection stays dormant
+until a client requests `connections.list`. Saved connections and explicit
+socket or SSH settings retain their configured startup behavior.
+
+File previews and Git reads use the chat's saved project root and the local
+workspace and Git helpers. They need no selected connection.
+
+The authenticated home bridge routes [local chat operations](../contract/README.md#local-chats)
+to the long-lived front over the private core channel. Each chat binds a random
+id to a canonical working directory and a protocol driver. The front owns
+the CLI pipes, a `ConversationSession`, and one-shot permission requests.
+The bridge has no pane id to resolve and cannot redirect input to the
+currently selected Herdr connection. Node pages route these calls home.
+
+The browser keeps a draft id until the server confirms the message. A retry
+with the same id and text returns the original acceptance. The browser polls
+with a revision and a message count. Unchanged replies omit the transcript,
+and changed replies include the current turn so streamed blocks can be corrected.
+
+The CLI survives a browser disconnect and a core restart. A full server restart
+ends the process. The front restores private records from `local-chats/` under
+the data root without replaying input or approvals. A subsequent message asks
+the driver to continue the recorded agent session where supported. The agent
+owns its native history. Roamgate keeps the text, tool names and results of
+its local chats, with a 128 KiB input limit, a 1 MiB output budget per turn
+and a 4 MiB history threshold for accepting another turn.
 
 ## Connection isolation
 

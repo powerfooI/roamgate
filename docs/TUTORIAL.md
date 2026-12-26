@@ -1,16 +1,28 @@
 <!-- markdownlint-disable MD033 -->
 <!-- Explicit anchors keep section links usable in both GitHub and Pages. -->
 
-# From your first terminal to a workspace that travels
-
-Practice one task: ask an agent to improve a README, review the change, then
-check it from another device. Chapter 1 takes about 5 minutes, chapters 1–3
-about 25, and remote access another 15–25. You can stop after any chapter.
-**This website does not run Herdr or keep terminals alive.**
+# From your first chat to a workspace that travels
 
 ## 1. Start here: see your own work locally
 
 <a id="start"></a>
+
+1. [Install Roamgate](./DEPLOYMENT.md#install-a-release) on the computer where
+   you use your coding agent. Start `roamgate` and leave it running.
+2. Run `roamgate url` in another terminal. Open the login link on that computer.
+3. Choose **Open project**, browse to a trusted folder and select an
+   [agent CLI](./DEPLOYMENT.md#local-chat-agents) you have signed in to.
+   Choose **Open chat** and ask the agent to improve the README.
+4. Review the result in **Changes**. Switch back to **Chat** to ask a
+   follow-up. Try closing the browser and reopening the chat in **Projects**.
+
+Roamgate runs the CLI directly. Keeping the server awake lets you continue
+the same chat on another device.
+
+### Optional terminal walkthrough
+
+The following chapters cover terminal workspaces. For these, select
+**Herdr** in the project sidebar.
 
 ```text
 Browser / PWA -> Roamgate (HTTP + WebSocket) -> Herdr -> shell / agent
@@ -26,8 +38,8 @@ terminals running; sleeping or shutting down the host stops them.
    running. Plugin users use the [start action](./DEPLOYMENT.md#herdr-plugin)
    and get the URL from the plugin panel.
 3. Open the printed URL **on that computer** and log in with your password or the
-   token from the file the bridge reports. Pick a workspace and an idle shell,
-   then run `pwd` (`Get-Location` in PowerShell).
+   token from the file the bridge reports. Select **Herdr** in the sidebar.
+   Pick a workspace and an idle shell, then run `pwd` (`Get-Location` in PowerShell).
 
 **You are done when:** the terminal shows your project directory.
 

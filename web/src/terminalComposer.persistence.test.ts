@@ -279,14 +279,18 @@ test("successful logout clears persisted drafts before navigating, failed logout
 });
 
 test("logout clears saved and live text without removing unrelated preferences", async () => {
-  const { local } = storage();
+  const { local, session } = storage();
   local.setItem("roamgate:theme", "dark");
   const drafts = await freshDrafts();
+  const chat = "roamgate:" + drafts.localChatDraftKey("example");
+  session.setItem(chat, "private chat");
   const key = activate(drafts);
   drafts.writeTerminalComposerDraft(key, "secret draft");
   drafts.clearSavedTerminalComposerDrafts();
   expect(drafts.readTerminalComposerDraft(key)).toBe("");
   expect(local.getItem("roamgate:theme")).toBe("dark");
+  expect(session.getItem(chat)).toBe("");
+  expect("roamgate:" + drafts.localChatDraftKey("example")).not.toBe(chat);
   const reload = await freshDrafts();
   expect(reload.readTerminalComposerDraft(activate(reload))).toBe("");
   storage(local);

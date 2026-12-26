@@ -99,6 +99,19 @@ impl HostHandle {
         self.0.running().map(|running| Inner::list(&running))
     }
 
+    /// Only the browser's explicit request for terminal connections activates
+    /// an implicit profile. Internal catalog reads must stay side-effect free.
+    pub fn request_terminals(&self) {
+        if let Some(running) = self.0.running()
+            && running.implicit_local
+            && !running
+                .terminals_requested
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            tokio::spawn(running.service.start_configured());
+        }
+    }
+
     /// The connection manager now, without waiting for the start.
     pub fn manager_now(&self) -> Option<ConnectionManager<HostRuntime>> {
         self.0.running().map(|running| running.manager)
@@ -182,6 +195,10 @@ impl Legacy {
 /// The connections while the core serves them.
 #[derive(Clone)]
 struct Running {
+    // The implicit local terminal is dormant until a browser requests the
+    // compatibility workspace. Configured connections keep their lifecycle.
+    implicit_local: bool,
+    terminals_requested: Arc<std::sync::atomic::AtomicBool>,
     manager: ConnectionManager<HostRuntime>,
     service: ConnectionProfileService<HostRuntime>,
     network: Arc<tokio::task::JoinHandle<()>>,
@@ -431,6 +448,9 @@ impl Inner {
         };
         let running = installed?;
         self.running_now.send_replace(true);
+        if running.implicit_local {
+            return Ok(Self::list(&running));
+        }
         let before = running.service.list().unwrap_or_default();
         let starting = running.clone();
         tokio::spawn(async move {
@@ -603,6 +623,9 @@ impl Inner {
             tunnel_deps: TunnelDeps::real(ops.runner.clone()),
             runtime_config: Arc::new(SshRuntimeConfigDeps::real(env.clone())),
         };
+        let defer_local = !explicit_legacy_override
+            && !roamgate_base::node::active()
+            && bootstrap.persisted_registry.is_none();
         let service = ConnectionProfileService::new(ConnectionProfileServiceArgs {
             manager: manager.clone(),
             store,
@@ -656,6 +679,8 @@ impl Inner {
             Arc::new(roamgate_connections::network_watch::system_interfaces),
         );
         Ok(Running {
+            implicit_local: defer_local,
+            terminals_requested: Arc::default(),
             manager,
             service,
             network: Arc::new(network),

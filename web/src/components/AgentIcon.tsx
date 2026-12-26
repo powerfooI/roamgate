@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Bot } from "lucide-react";
 import ampIcon from "@lobehub/icons-static-svg/icons/amp-color.svg?raw";
 import antigravityIcon from "@lobehub/icons-static-svg/icons/antigravity-color.svg?raw";
@@ -119,7 +120,13 @@ export function AgentIcon({
   compact?: boolean;
 }) {
   const kind = agentKind(agent);
-  const iconSvg = AGENT_ICON_SVGS[kind];
+  // The same agent can appear in the sidebar and the header. A paint
+  // server inside a hidden sidebar cannot supply the header's gradient.
+  const prefix = useId();
+  const iconSvg = AGENT_ICON_SVGS[kind]?.replace(
+    /(id="|url\(#|href="#)([^")]+)/g,
+    `$1${prefix}-$2`,
+  );
 
   return (
     <span

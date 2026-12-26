@@ -698,6 +698,9 @@ impl Inner {
             let error = crate::node::served_by_home(method);
             return send(publisher.error(&error.message, error.code.as_deref(), "node-refused"));
         }
+        if method == "connections.list" {
+            self.host.request_terminals();
+        }
         let standalone = standalone(cx);
         // A family's method: it answers.
         if family_of(method, declared_families()).is_some_and(|family| family != FRONT_FAMILY) {
