@@ -33,7 +33,12 @@ server:
                 content: { type: text, text: "ACP reply" }
     claude:
       turns:
-        - - { type: result, subtype: success, is_error: false, result: "Claude replied" }
+        - - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "Claude replied",
+            }
 steps:
   - cli: [doctor, --offline, --json]
     expect: { stdout_contains: "optional terminal server unavailable" }
@@ -68,7 +73,14 @@ steps:
       cd project && git init -q && git add src/main.rs && printf 'fn main() { run(); }\n' > src/main.rs
   - call: bridge.native
     params: { op: changes, id: "${chat}" }
-    reply: { entries: [{ path: src/main.rs, kind: staged }, { path: src/main.rs, kind: unstaged }] }
+    reply:
+      {
+        entries:
+          [
+            { path: src/main.rs, kind: staged },
+            { path: src/main.rs, kind: unstaged },
+          ],
+      }
   - call: bridge.native
     params: { op: diff, id: "${chat}", kind: unstaged, path: src/main.rs }
     reply: { text: "{{contains:+fn main() { run(); }}}" }
@@ -93,18 +105,25 @@ steps:
     reply: { messages: [{ role: user, text: run }] }
     save: { permission: /result/prompts/0/id }
   - call: bridge.native
-    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: always }
+    params:
+      { op: answer, id: "${chat}", prompt_id: "${permission}", answer: always }
     error: { message: Invalid answer }
   - call: bridge.native
-    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
+    params:
+      { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
     reply: { ok: true }
   - call: bridge.native
-    params: { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
+    params:
+      { op: answer, id: "${chat}", prompt_id: "${permission}", answer: allow }
     error: { message: This request has ended }
   - call: bridge.native
     params: { op: state, id: "${chat}" }
     until: { status: idle }
-    reply: { messages: [{ role: user, text: run }, { role: assistant, text: accept }] }
+    reply:
+      {
+        messages:
+          [{ role: user, text: run }, { role: assistant, text: accept }],
+      }
   - call: bridge.native
     params: { op: send, id: "${chat}", message_id: second, text: stop }
     reply: { ok: true }
@@ -129,7 +148,14 @@ steps:
   - call: bridge.native
     params: { op: state, id: "${claude}" }
     until: { status: idle }
-    reply: { messages: [{ role: user, text: hello }, { role: assistant, text: Claude replied }] }
+    reply:
+      {
+        messages:
+          [
+            { role: user, text: hello },
+            { role: assistant, text: Claude replied },
+          ],
+      }
   - fake_calls: { program: codex, argv_match: "^app-server", count: 1 }
   - fake_calls: { program: claude, argv_match: "--session-id", count: 1 }
 
@@ -152,7 +178,11 @@ steps:
   - connect: {}
   - call: bridge.native
     params: { op: state, id: "${acp}" }
-    reply: { status: stopped, messages: [{ role: user }, { role: assistant, text: ACP reply }] }
+    reply:
+      {
+        status: stopped,
+        messages: [{ role: user }, { role: assistant, text: ACP reply }],
+      }
   - call: bridge.native
     params: { op: state, id: "${chat}" }
     error: { message: Unknown local chat }
