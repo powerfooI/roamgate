@@ -59,15 +59,25 @@ connection or workspace is shown, and nothing while the page is hidden.
 
 ## Local chat ownership
 
-The home page at `/` opens projects, with `?chat=<id>` selecting a conversation.
+The home page at `/` opens Native Chat. A `?chat=<id>` link selects a chat tab.
 It connects the bridge without loading the terminal application. The terminal
 workspace loads on `/?herdr=1`, existing work, task and review links, and node
 pages. On a fresh server the implicit local Herdr connection stays dormant
 until a client requests `connections.list`. Saved connections and explicit
 socket or SSH settings retain their configured startup behavior.
 
-File previews and Git reads use the chat's saved project root and the local
-workspace and Git helpers. They need no selected connection.
+The front stores checkout membership and default agents in the private
+`local-workspaces.json` registry. A workspace is identified by its canonical
+root folder, which doubles as its main checkout. Linked worktrees must share
+the same Git common directory. The front serializes checkout creation and
+linking independently of sends and interrupts. Creating a branch runs
+`git worktree add` from the root checkout's HEAD into a new sibling directory.
+
+Each chat tab belongs to one checkout by canonical path. Older conversations
+without a registry entry are grouped by folder as main checkouts on load.
+Tabs share the checkout's files. File previews and Git reads use the saved
+checkout root and the local workspace and Git helpers. Archiving the final
+tab leaves the checkout registered.
 
 The authenticated home bridge routes [local chat operations](../contract/README.md#local-chats)
 to the long-lived front over the private core channel. Each chat binds a random
@@ -80,6 +90,16 @@ The browser keeps a draft id until the server confirms the message. A retry
 with the same id and text returns the original acceptance. The browser polls
 with a revision and a message count. Unchanged replies omit the transcript,
 and changed replies include the current turn so streamed blocks can be corrected.
+
+The browser sends attachment bytes only on Send. The front buffers bounded
+chunks in memory by chat and message id. It publishes private files in
+`local-attachments/` under the data root and stores names, sizes, image
+types, random ids and digests in each user message. A chat can only fetch
+an image referenced in its own transcript. The front checks its type and
+digest on read. Polling carries metadata only. Codex, Claude Code, Pi, AGY
+and Maki take native image input. Generic ACP adapters use image blocks if
+the agent advertises `promptCapabilities.image`. Other attachments go to
+the agent as local file references.
 
 The CLI survives a browser disconnect and a core restart. A full server restart
 ends the process. The front restores private records from `local-chats/` under

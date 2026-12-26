@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Archive,
-  Check,
   ChevronRight,
+  GitBranchPlus,
+  GitBranch,
   FolderOpen,
   FolderPlus,
   GitCompare,
@@ -20,144 +20,100 @@ import { localChatDraftKey } from "./terminalComposer";
 import { AgentIcon } from "./components/AgentIcon";
 import {
   call,
+  forgetLocalFiles,
   Conversation,
-  FolderPicker,
   reason,
   statusText,
   type Agent,
   type Chat,
 } from "./components/LocalChats";
 import { ProjectFiles } from "./components/ProjectFiles";
+import {
+  NativeWorkspaceForm,
+  basename,
+  treeName,
+  type Checkout,
+  type Creation,
+  type Created,
+} from "./components/NativeWorkspaceForm";
 import "./NativeApp.css";
 
 const selectedKey = "project.activeChat";
-type Catalog = { chats: Chat[]; agents: Agent[] };
+type Catalog = { worktrees: Checkout[]; chats: Chat[]; agents: Agent[] };
 type View = "Chat" | "Files" | "Changes";
 const views = { Chat: MessageSquare, Files, Changes: GitCompare };
 
-function basename(path: string) {
-  return path.split(/[\\/]/).pop() || path;
+function working(c: Chat) {
+  return ["working", "starting", "blocked"].includes(c.status);
 }
 
-function NewChat({
-  agents,
-  initial,
-  open,
+function ChatTabs({
+  tabs,
+  chat,
+  select,
+  add,
+  archive,
 }: {
-  agents: Agent[];
-  initial: string;
-  open: (chat: Chat) => void;
+  tabs: Chat[];
+  chat: Chat;
+  select: (id: string) => void;
+  add: () => void;
+  archive: (tab: Chat) => void;
 }) {
-  const [cwd, setCwd] = useState(initial);
-  const [agent, setAgent] = useState(() => {
-    const last = roamgateLocalStorage.getItem("project.agent");
-    return agents.find((a) => a.id === last)?.id ?? agents[0]?.id;
-  });
-  const [error, setError] = useState("");
-  const [browsing, setBrowsing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  async function create() {
-    if (!cwd.trim() || !agent || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const chat = await call<Chat>("create", { agent, cwd: cwd.trim() });
-      try {
-        roamgateLocalStorage.setItem("project.agent", agent);
-      } catch {
-        /* Optional preference. */
-      }
-      open(chat);
-    } catch (err) {
-      setError(reason(err));
-      setBusy(false);
-    }
-  }
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [chat.id]);
   return (
-    <div className="project-start">
-      <section className="local-projects">
-        {browsing ? (
-          <FolderPicker
-            initial={cwd.trim()}
-            pick={(path) => {
-              setCwd(path);
-              setBrowsing(false);
-            }}
-            close={() => setBrowsing(false)}
-          />
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void create();
-            }}
-          >
-            <div className="project-mark">
-              <FolderOpen size={26} />
-            </div>
-            <h1>{initial ? "New chat" : "Open a project"}</h1>
-            <p>
-              Choose a folder on this server and the agent you want to work
-              with.
-            </p>
-            <div className="local-chat-row local-cwd">
-              <label htmlFor="project-folder">Project folder</label>
+    <nav className="native-tab-bar" aria-label="Chat tabs">
+      <div className="native-tab-strip">
+        {tabs.map((tab, i) => {
+          const selected = chat.id === tab.id;
+          const name =
+            tab.title
+              ?.split("\n", 1)[0]
+              ?.replace(/^#{1,6}\s+/, "")
+              .trim() ||
+            (tab.agent === "claude" ? "Claude Code" : tab.label) +
+              " " +
+              (i + 1);
+          return (
+            <div
+              key={tab.id}
+              className={"native-tab" + (selected ? " selected" : "")}
+            >
               <button
                 type="button"
-                className="ghost"
-                title="Browse folders"
-                onClick={() => {
-                  setError("");
-                  setBrowsing(true);
-                }}
+                ref={selected ? current : undefined}
+                className="tab-pick"
+                title={tab.label + " | " + name}
+                aria-current={selected ? "page" : undefined}
+                onClick={() => select(tab.id)}
               >
-                <FolderOpen size={16} />
-                Browse
+                <AgentIcon compact agent={tab.agent} />
+                <span>{name}</span>
+                {working(tab) && (
+                  <i aria-label={statusText(tab)} className={tab.status} />
+                )}
               </button>
+              {selected && !working(tab) && (
+                <button
+                  type="button"
+                  className="tab-close"
+                  title="Archive tab"
+                  onClick={() => archive(tab)}
+                >
+                  <X size={15} />
+                </button>
+              )}
             </div>
-            <input
-              id="project-folder"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder="Absolute path on the server"
-              value={cwd}
-              onChange={(e) => setCwd(e.target.value)}
-              required
-            />
-            <fieldset className="project-agents">
-              <legend>Agent</legend>
-              {agents.map((a) => (
-                <label key={a.id} className={agent === a.id ? "selected" : ""}>
-                  <input
-                    type="radio"
-                    name="agent"
-                    value={a.id}
-                    checked={agent === a.id}
-                    onChange={() => setAgent(a.id)}
-                  />
-                  <AgentIcon agent={a.id} />
-                  <span>{a.id === "claude" ? "Claude Code" : a.label}</span>
-                  {agent === a.id && <Check size={16} />}
-                </label>
-              ))}
-            </fieldset>
-            <p className="project-note">
-              Use a trusted folder. The selected CLI runs under your server
-              account when you send the first message.
-            </p>
-            {error && <p role="alert">{error}</p>}
-            <button
-              type="submit"
-              disabled={busy || !cwd.trim() || !agent}
-              className="primary-btn"
-            >
-              Open chat <ChevronRight size={16} />
-            </button>
-          </form>
-        )}
-      </section>
-    </div>
+          );
+        })}
+      </div>
+      <button type="button" className="ghost" title="New tab" onClick={add}>
+        <Plus size={18} />
+      </button>
+    </nav>
   );
 }
 
@@ -169,7 +125,8 @@ function initialChat() {
 export default function NativeApp() {
   const [catalog, setCatalog] = useState<Catalog>();
   const [selected, setSelected] = useState(initialChat);
-  const [project, setProject] = useState("");
+  const [creation, setCreation] = useState<Creation>();
+  const remembered = useRef(new Map<string, string>());
   const [view, setView] = useState<View>("Chat");
   const [sidebar, setSidebar] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -177,7 +134,22 @@ export default function NativeApp() {
   const [error, setError] = useState("");
   const [issue, setIssue] = useState("");
   const [refresh, reload] = useState(0);
-  const chat = catalog?.chats.find((c) => c.id === selected);
+  const chat =
+    catalog?.chats.find((c) => c.id === selected) ??
+    catalog?.chats.reduce<Chat | undefined>(
+      (last, c) => (!last || c.updated > last.updated ? c : last),
+      undefined,
+    );
+  const tree = catalog?.worktrees.find((t) => t.cwd === chat?.cwd);
+  const tabs = catalog?.chats.filter((c) => c.cwd === tree?.cwd) ?? [];
+  const showingChat = creation ? undefined : tree;
+  useEffect(() => {
+    if (chat && !creation) {
+      remembered.current.set(chat.cwd, chat.id);
+      // Pin the initial fallback so activity in another tab never steals focus.
+      if (selected !== chat.id) setSelected(chat.id);
+    }
+  }, [chat, creation, selected]);
   const changed = useCallback(() => reload((n) => n + 1), []);
   useEffect(() => bridge.onStatus(setStatus), []);
   useEffect(() => {
@@ -208,31 +180,44 @@ export default function NativeApp() {
     };
   }, [status, refresh, changed]);
 
-  const select = useCallback((id: string, folder = "") => {
+  const select = useCallback((id: string) => {
     setSelected(id);
-    setProject(folder);
+    setCreation(undefined);
     setView("Chat");
     setError("");
     setSidebar(false);
     try {
       roamgateLocalStorage.setItem(selectedKey, id);
     } catch {
-      /* The URL still identifies the chat. */
+      /* The URL still identifies the tab. */
     }
   }, []);
-  function navigate(id: string, folder = "", replace = false) {
+  function navigate(id: string, replace = false) {
     const url = new URL(location.href);
     if (id) url.searchParams.set("chat", id);
     else url.searchParams.delete("chat");
     if (replace) history.replaceState(null, "", url);
-    else history.pushState(null, "", url);
-    select(id, folder);
+    else if (url.href !== location.href) history.pushState(null, "", url);
+    select(id);
+  }
+  function begin(value: Creation) {
+    setError("");
+    setSidebar(false);
+    setCreation(value);
+  }
+  function visit(item: Checkout, available: Chat[]) {
+    const id = remembered.current.get(item.cwd);
+    const tab = available.find((c) => c.id === id) ?? available[0];
+    if (tab) navigate(tab.id);
+    else begin({ kind: "tab", tree: item });
   }
   useEffect(() => {
     const pop = () =>
       select(new URLSearchParams(location.search).get("chat") ?? "");
     const dismiss = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSidebar(false);
+      if (e.key !== "Escape") return;
+      if (sidebar) setSidebar(false);
+      else setCreation(undefined);
     };
     window.addEventListener("popstate", pop);
     window.addEventListener("keydown", dismiss);
@@ -240,22 +225,36 @@ export default function NativeApp() {
       window.removeEventListener("popstate", pop);
       window.removeEventListener("keydown", dismiss);
     };
-  }, [select]);
-  function open(created: Chat) {
-    setCatalog(
-      (prev) =>
-        prev && {
-          ...prev,
-          chats: [created, ...prev.chats.filter((c) => c.id !== created.id)],
-        },
-    );
+  }, [select, sidebar]);
+  function open(created: Created) {
+    const { checkout, ...newChat } = created;
+    setCatalog((prev) => {
+      if (!prev) return prev;
+      const worktrees = prev.worktrees.some((t) => t.cwd === checkout.cwd)
+        ? prev.worktrees.map((t) => (t.cwd === checkout.cwd ? checkout : t))
+        : [...prev.worktrees, checkout];
+      return {
+        ...prev,
+        worktrees,
+        chats: [...prev.chats.filter((c) => c.id !== created.id), newChat],
+      };
+    });
     navigate(created.id);
     changed();
   }
   async function archive(current: Chat) {
-    if (!window.confirm("Stop this agent and archive this chat?")) return;
+    if (
+      !tree ||
+      !window.confirm(
+        "Stop this agent and archive this tab? The worktree and files will stay in place.",
+      )
+    )
+      return;
+    const index = tabs.findIndex((c) => c.id === current.id);
+    const adjacent = tabs[index + 1] ?? tabs[index - 1];
     try {
       await call("archive", { id: current.id });
+      forgetLocalFiles(localChatDraftKey(current.id));
       try {
         roamgateSessionStorage.removeItem(localChatDraftKey(current.id), true);
       } catch {
@@ -268,19 +267,21 @@ export default function NativeApp() {
             chats: prev.chats.filter((c) => c.id !== current.id),
           },
       );
-      navigate("", current.cwd, true);
+      navigate(adjacent?.id ?? "", true);
+      if (!adjacent) begin({ kind: "tab", tree });
       changed();
     } catch (err) {
       setError(reason(err));
     }
   }
+  const roots = catalog?.worktrees.filter((t) => t.workspace === t.cwd) ?? [];
   const groups = new Map<string, Chat[]>();
-  for (const entry of catalog?.chats ?? []) {
-    const group = groups.get(entry.cwd) ?? [];
-    group.push(entry);
-    groups.set(entry.cwd, group);
+  for (const tab of catalog?.chats ?? []) {
+    const group = groups.get(tab.cwd) ?? [];
+    group.push(tab);
+    groups.set(tab.cwd, group);
   }
-
+  const form = creation ?? { kind: "workspace" as const };
   return (
     <div
       className={
@@ -297,7 +298,7 @@ export default function NativeApp() {
           onClick={() => setSidebar(false)}
         />
       )}
-      <aside className="project-sidebar" aria-label="Projects">
+      <aside className="project-sidebar" aria-label="Workspaces">
         <header>
           <img width={28} height={28} src="/roamgate-icon-192.png" alt="" />{" "}
           <strong>Roamgate</strong>
@@ -321,47 +322,65 @@ export default function NativeApp() {
         <button
           type="button"
           className="new-project"
-          onClick={() => navigate("")}
+          onClick={() => begin({ kind: "workspace" })}
         >
-          <FolderPlus size={17} /> Open project
+          <FolderPlus size={17} /> New workspace
         </button>
-        <nav className="project-list" aria-label="Project chats">
-          <h2>Projects</h2>
-          {!groups.size && catalog && (
-            <p>Your projects and chats will appear here.</p>
+        <nav className="project-list" aria-label="Workspace checkouts">
+          <h2>Workspaces</h2>
+          {catalog && !roots.length && (
+            <p>Your workspaces and worktrees will appear here.</p>
           )}
-          {[...groups].map(([path, chats]) => (
-            <section key={path}>
+          {roots.map((root) => (
+            <section key={root.cwd}>
               <div className="project-group">
                 <FolderOpen size={16} />
-                <strong title={path}>{basename(path)}</strong>
+                <strong title={root.cwd}>{basename(root.cwd)}</strong>
                 <button
                   type="button"
                   className="ghost"
-                  title={"New chat in " + path}
-                  onClick={() => navigate("", path)}
+                  title={"New worktree in " + basename(root.cwd)}
+                  onClick={() => begin({ kind: "worktree", tree: root })}
                 >
-                  <Plus size={17} />
+                  <GitBranchPlus size={17} />
                 </button>
               </div>
-              {chats.map((c) => (
-                <button
-                  type="button"
-                  className="project-chat"
-                  key={c.id}
-                  aria-current={selected === c.id ? "page" : undefined}
-                  title={c.label + " | " + path}
-                  onClick={() => navigate(c.id)}
-                >
-                  <AgentIcon agent={c.agent} compact />
-                  <span>{c.title || "New chat"}</span>
-                  {c.status === "blocked" ? (
-                    <small>Needs you</small>
-                  ) : c.status === "working" || c.status === "starting" ? (
-                    <i aria-label="Working" />
-                  ) : null}
-                </button>
-              ))}
+              {catalog?.worktrees
+                .filter((t) => t.workspace === root.cwd)
+                .map((item) => {
+                  const available = groups.get(item.cwd) ?? [];
+                  const flagged = available.filter(
+                    (t) => t.status === "blocked",
+                  ).length;
+                  const active =
+                    creation && creation.kind !== "workspace"
+                      ? creation.tree.cwd
+                      : showingChat?.cwd;
+                  return (
+                    <button
+                      type="button"
+                      className="native-tree"
+                      key={item.cwd}
+                      title={item.cwd}
+                      aria-current={active === item.cwd ? "page" : undefined}
+                      onClick={() => visit(item, available)}
+                    >
+                      <GitBranch size={15} />
+                      <span>{treeName(item)}</span>
+                      {flagged ? (
+                        <small>Needs you</small>
+                      ) : available.some(working) ? (
+                        <i aria-label="Working" />
+                      ) : null}
+                      <span
+                        className="tab-count"
+                        aria-label={available.length + " tabs"}
+                      >
+                        {available.length}
+                      </span>
+                    </button>
+                  );
+                })}
             </section>
           ))}
         </nav>
@@ -391,7 +410,7 @@ export default function NativeApp() {
           <button
             type="button"
             className="ghost"
-            title="Toggle projects"
+            title="Toggle workspaces"
             onClick={() => {
               if (matchMedia("(max-width: 760px)").matches) setSidebar(true);
               else setCollapsed((v) => !v);
@@ -399,59 +418,57 @@ export default function NativeApp() {
           >
             <PanelLeft size={18} />
           </button>
-          <strong title={chat?.cwd ?? project}>
-            {chat
-              ? basename(chat.cwd)
-              : project
-                ? basename(project)
-                : "Projects"}
-          </strong>
-          {chat && (
+          {showingChat && tree && chat ? (
             <>
-              <span className="project-agent">
-                <AgentIcon agent={chat.agent} compact />
-                {chat.label}
-              </span>
+              <strong title={tree.cwd} className="native-path">
+                <span>{basename(tree.workspace)}</span>
+                <ChevronRight size={15} />
+                <GitBranch size={15} />
+                <span>{treeName(tree)}</span>
+              </strong>
               <small role="status">{statusText(chat)}</small>
-              <button
-                type="button"
-                className="ghost"
-                title="Archive chat"
-                disabled={["working", "blocked", "starting"].includes(
-                  chat.status,
-                )}
-                onClick={() => void archive(chat)}
-              >
-                <Archive size={17} />
-              </button>
+              <nav className="project-tabs" aria-label="Worktree views">
+                {(Object.keys(views) as View[]).map((key) => {
+                  const Icon = views[key];
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      aria-pressed={view === key}
+                      onClick={() => setView(key)}
+                    >
+                      <Icon size={16} />
+                      {key}
+                    </button>
+                  );
+                })}
+              </nav>
             </>
+          ) : (
+            <strong>
+              {form.kind === "workspace"
+                ? "Workspaces"
+                : basename(form.tree.workspace) +
+                  (form.kind === "tab" ? " / " + treeName(form.tree) : "")}
+            </strong>
           )}
         </header>
-        {error || issue || status === "disconnected" ? (
+        {(error || issue || status === "disconnected") && (
           <p role="alert">
             {error || issue || "Disconnected. Reconnecting to the server..."}
           </p>
-        ) : null}
+        )}
         {!catalog ? (
           <p className="project-loading">Connecting to Roamgate...</p>
-        ) : chat ? (
+        ) : showingChat && tree && chat ? (
           <>
-            <nav className="project-tabs" aria-label="Project views">
-              {(Object.keys(views) as View[]).map((key) => {
-                const Icon = views[key];
-                return (
-                  <button
-                    type="button"
-                    key={key}
-                    aria-pressed={view === key}
-                    onClick={() => setView(key)}
-                  >
-                    <Icon size={16} />
-                    {key}
-                  </button>
-                );
-              })}
-            </nav>
+            <ChatTabs
+              tabs={tabs}
+              chat={chat}
+              select={navigate}
+              add={() => begin({ kind: "tab", tree })}
+              archive={(tab) => void archive(tab)}
+            />
             {view === "Chat" ? (
               <Conversation chat={chat} key={chat.id} onChange={changed} />
             ) : (
@@ -463,11 +480,12 @@ export default function NativeApp() {
             )}
           </>
         ) : (
-          <NewChat
-            key={project}
+          <NativeWorkspaceForm
+            key={form.kind + (form.kind === "workspace" ? "" : form.tree.cwd)}
+            creation={form}
             agents={catalog.agents}
-            initial={project}
             open={open}
+            cancel={chat ? () => setCreation(undefined) : undefined}
           />
         )}
       </main>

@@ -8,6 +8,7 @@ import {
 
 import {
   ArrowUp,
+  Pencil,
   Square,
   MessagesSquare,
   FolderOpen,
@@ -20,8 +21,16 @@ import { localChatDraftKey } from "../terminalComposer";
 import { messageUuid } from "../agentChat";
 import { roamgateSessionStorage } from "../browserStorage";
 import { AgentPermissionCard } from "./AgentPermissionCard";
-import "./markdown.css";
-import { MarkdownPreview } from "./markdown";
+import { LocalMarkdown, LocalMessage } from "./LocalMessage";
+import { filesFromTerminalDrop, isNativeFileDrag } from "../terminalFileDrop";
+import {
+  type ChatAttachment,
+  AttachButton,
+  DraftAttachments,
+  attachmentError,
+  encodeAttachments,
+} from "./LocalAttachments";
+import { MarkdownIcon } from "./MarkdownIcon";
 import "./LocalChats.css";
 
 export type Agent = { id: string; label: string };
@@ -31,6 +40,7 @@ export type Chat = {
   label: string;
   cwd: string;
   title: string | null;
+  updated: number;
   status: string;
 };
 type Message = {
@@ -38,6 +48,7 @@ type Message = {
   text: string;
   id?: string;
   error?: boolean;
+  attachments?: ChatAttachment[];
 };
 type Prompt = {
   id: string;
@@ -57,7 +68,15 @@ export function call<T>(
   op: string,
   params: Record<string, unknown> = {},
 ): Promise<T> {
-  return bridge.call("bridge.native", { op, ...params });
+  return bridge.call(
+    "bridge.native",
+    { op, ...params },
+    op === "create_worktree"
+      ? 315000
+      : op === "send" && params.attachments
+        ? 120000
+        : undefined,
+  );
 }
 export function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -148,16 +167,24 @@ export function FolderPicker({
   );
 }
 
-type Draft = { id: string; text: string };
+type Draft = { id: string; text: string; files: File[] };
+// File objects survive navigation between chat tabs, but are never written
+// to browser storage or sent to the server until the user presses Send.
+const pendingFiles = new Map<string, Draft>();
+export function forgetLocalFiles(key: string) {
+  pendingFiles.delete(key);
+}
 function draftOf(key: string): Draft {
+  const pending = pendingFiles.get(key);
+  if (pending) return pending;
   try {
     const saved = JSON.parse(roamgateSessionStorage.getItem(key) || "null");
     if (typeof saved?.text === "string" && typeof saved.id === "string")
-      return saved;
+      return { text: saved.text, id: saved.id, files: [] };
   } catch {
     /* An unavailable session store leaves the editor usable. */
   }
-  return { id: messageUuid(), text: "" };
+  return { id: messageUuid(), text: "", files: [] };
 }
 
 export function Conversation({
@@ -170,23 +197,45 @@ export function Conversation({
   const key = localChatDraftKey(chat.id);
   const [draft, setDraft] = useState(() => draftOf(key));
   const [state, setState] = useState<State>();
+  const [preview, setPreview] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState("");
   const [refresh, update] = useState(0);
   const transcript = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const count = useRef(0);
   const pollingActive = useRef(false);
   const saved = useRef(draft);
   const revision = useRef<string | null>(null);
   const edit = useCallback(
-    (text: string) => {
-      const next = { id: messageUuid(), text };
+    (text: string, files: File[] = []) => {
+      const next = { id: messageUuid(), text, files };
+      if (files.length) pendingFiles.set(key, next);
+      else pendingFiles.delete(key);
+      if (!text) setPreview(false);
       saved.current = next;
       setDraft(next);
       try {
-        if (text) roamgateSessionStorage.setItem(key, JSON.stringify(next));
+        if (text)
+          roamgateSessionStorage.setItem(
+            key,
+            JSON.stringify({
+              text,
+              id: files.length ? messageUuid() : next.id,
+            }),
+          );
         else roamgateSessionStorage.removeItem(key, true);
       } catch {
         /* Editing works even with storage disabled. */
@@ -194,6 +243,15 @@ export function Conversation({
     },
     [key],
   );
+  function add(files: File[]) {
+    if (busy || !files.length) return;
+    const all = [...draft.files, ...files];
+    const issue = attachmentError(all);
+    setError(issue);
+    if (issue) return;
+    edit(draft.text, all);
+    editor.current?.focus();
+  }
   useEffect(() => {
     let live = true;
     let timer: number;
@@ -238,18 +296,32 @@ export function Conversation({
     };
   }, [chat.id, refresh, edit]);
   useLayoutEffect(() => {
-    const el = transcript.current;
-    if (stick.current && el) el.scrollTop = el.scrollHeight;
-  }, [state]);
+    const el = transcript.current!;
+    const follow = () => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    };
+    // Toolbars, diagrams and images can change height after the poll renders.
+    const observer = new ResizeObserver(follow);
+    observer.observe(el);
+    observer.observe(messages.current!);
+    return () => observer.disconnect();
+  }, []);
   const run = async (op: string, extra: Record<string, unknown> = {}) => {
     if (busy) return;
     setError("");
     setBusy(true);
     try {
+      if (op === "send" && draft.files.length) {
+        setProgress(0);
+        Object.assign(
+          extra,
+          await encodeAttachments(draft.files, chat.id, draft.id, setProgress),
+        );
+      }
       await call(op, { id: chat.id, ...extra });
       onChange();
       if (op === "send") {
-        if (saved.current.id === extra.message_id) edit("");
+        if (mounted.current && saved.current.id === extra.message_id) edit("");
         stick.current = true;
       }
       update((n) => n + 1);
@@ -260,10 +332,11 @@ export function Conversation({
     }
   };
   const working = active(state?.status ?? "");
+  const hasContent = !!draft.text.trim() || draft.files.length > 0;
   const send = () => {
     if (
       state &&
-      draft.text.trim() &&
+      hasContent &&
       !busy &&
       !working &&
       !offline &&
@@ -273,7 +346,28 @@ export function Conversation({
   };
   const prompt = state?.prompts[0];
   return (
-    <section className="local-conversation">
+    <section
+      className={"local-conversation" + (dragging ? " is-dragging" : "")}
+      onDragOver={(event) => {
+        if (!isNativeFileDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busy ? "none" : "copy";
+        setDragging(!busy);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDragging(false);
+      }}
+      onDrop={(event) => {
+        setDragging(false);
+        const files = filesFromTerminalDrop(event.dataTransfer);
+        if (!files) return;
+        event.preventDefault();
+        if (files === "directory")
+          setError("Choose files instead of a folder.");
+        else add(files);
+      }}
+    >
       <div
         className="local-chat-log"
         ref={transcript}
@@ -290,16 +384,26 @@ export function Conversation({
             <p>Your first message starts {chat.label} in this folder.</p>
           </div>
         ) : null}
-        {state?.messages.map((m, i) => (
-          <div className={"local-line is-" + m.role} key={i}>
-            {m.role === "assistant" ? (
-              <MarkdownPreview text={m.text} breaks />
+        <div ref={messages}>
+          {state?.messages.map((m, i) =>
+            m.role === "assistant" || m.role === "user" ? (
+              <LocalMessage
+                key={m.id ?? i}
+                chat={chat.id}
+                attachments={m.attachments}
+                user={m.role === "user"}
+                agent={chat.agent}
+                label={chat.label}
+                text={m.text}
+              />
             ) : (
-              m.text
-            )}
-            {m.error ? " (failed)" : null}
-          </div>
-        ))}
+              <div className={"local-line is-" + m.role} key={i}>
+                {m.text}
+                {m.error ? " (failed)" : null}
+              </div>
+            ),
+          )}
+        </div>
       </div>
       {offline || error ? <p role="alert">{offline || error}</p> : null}
       {prompt ? (
@@ -322,17 +426,54 @@ export function Conversation({
       ) : null}
       <form
         className="local-composer"
+        onPaste={(event) => {
+          const data = event.clipboardData;
+          const files = data.files.length
+            ? Array.from(data.files)
+            : Array.from(data.items).flatMap((item) => {
+                const file = item.kind === "file" ? item.getAsFile() : null;
+                return file ? [file] : [];
+              });
+          if (!files.length) return;
+          event.preventDefault();
+          add(files);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           send();
         }}
       >
+        {!!draft.files.length && (
+          <DraftAttachments
+            files={draft.files}
+            disabled={busy}
+            remove={(index) => {
+              setError("");
+              edit(
+                draft.text,
+                draft.files.filter((_, i) => i !== index),
+              );
+            }}
+          />
+        )}
+        {preview && (
+          <div
+            className="local-draft-preview"
+            aria-label="Message preview"
+            role="region"
+          >
+            <LocalMarkdown user text={draft.text} />
+          </div>
+        )}
         <textarea
-          rows={3}
+          ref={editor}
+          hidden={preview}
+          rows={2}
+          readOnly={busy && !!draft.files.length}
           aria-label="Message"
           placeholder="Write a message..."
           value={draft.text}
-          onChange={(e) => edit(e.target.value)}
+          onChange={(e) => edit(e.target.value, draft.files)}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -344,28 +485,51 @@ export function Conversation({
             }
           }}
         />
-        {working ? (
-          <button
-            type="button"
-            key="stop"
-            className="secondary-btn"
-            title="Interrupt"
-            disabled={busy}
-            onClick={() => void run("interrupt")}
-          >
-            <Square size={15} />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            key="send"
-            className="primary-btn"
-            title="Send"
-            disabled={busy || !state || !!offline || !draft.text.trim()}
-          >
-            <ArrowUp size={18} />
-          </button>
-        )}
+        <div className="local-compose-actions">
+          <AttachButton add={add} disabled={busy} />
+          {busy && draft.files.length > 0 && (
+            <small role="status">
+              {progress ? "Sending " + progress + "%" : "Sending..."}
+            </small>
+          )}
+          {draft.text.trim() && (
+            <button
+              type="button"
+              className="ghost"
+              aria-label={preview ? "Edit message" : "Preview Markdown"}
+              title={preview ? "Edit message" : "Preview Markdown"}
+              onClick={() => {
+                if (preview)
+                  requestAnimationFrame(() => editor.current?.focus());
+                setPreview(!preview);
+              }}
+            >
+              {preview ? <Pencil size={16} /> : <MarkdownIcon />}
+            </button>
+          )}
+          {working ? (
+            <button
+              type="button"
+              key="stop"
+              className="secondary-btn"
+              title="Interrupt"
+              disabled={busy}
+              onClick={() => void run("interrupt")}
+            >
+              <Square size={15} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              key="send"
+              className="primary-btn"
+              title="Send"
+              disabled={busy || !state || !!offline || !hasContent}
+            >
+              <ArrowUp size={18} />
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

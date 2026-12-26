@@ -1,8 +1,12 @@
 //! Browser-independent local conversations. Only the home front owns these
 //! children. A chat id can never address a Herdr pane or a remote connection.
+mod attachments;
 mod direct;
 mod process;
 mod project;
+mod workspaces;
+
+use workspaces::Checkout;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,7 +25,11 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell, oneshot};
 
 type Result<T> = std::result::Result<T, RpcError>;
-type Directory = BTreeMap<String, Arc<Chat>>;
+#[derive(Default)]
+struct Directory {
+    chats: BTreeMap<String, Arc<Chat>>,
+    worktrees: Vec<Checkout>,
+}
 
 type Driver = Arc<dyn ProtocolDriver>;
 type Registry = indexmap::IndexMap<String, Driver>;
@@ -111,6 +119,8 @@ struct Record {
     agent: String,
     cwd: String,
     session_id: String,
+    #[serde(default)]
+    created: i64,
     updated: i64,
     messages: Vec<Value>,
     archived: bool,
@@ -298,6 +308,7 @@ impl View {
 
 struct Chat {
     label: String,
+    inline_images: bool,
     view: Arc<View>,
     session: ConversationSession,
     action: AsyncMutex<()>,
@@ -322,6 +333,9 @@ impl Chat {
             clock: clock.clone(),
             writer: BehindWriter::new(path, data.clone()),
         });
+        let inline_images = driver.capabilities()["images"] == "base64";
+        let images = view.clone();
+        let files = data.clone();
         let events = view.clone();
         let asks = view.clone();
         let r = view.record.lock().unwrap();
@@ -335,7 +349,13 @@ impl Chat {
                 let view = asks.clone();
                 Box::pin(async move { Ok(view.ask(prompt).await) })
             }),
-            Arc::new(|_| Box::pin(async { Err("Text only".into()) })),
+            Arc::new(move |path| {
+                Box::pin(attachments::driver_image(
+                    images.clone(),
+                    files.clone(),
+                    path,
+                ))
+            }),
             clock,
             driver,
         );
@@ -347,6 +367,7 @@ impl Chat {
         }));
         Self {
             label,
+            inline_images,
             view,
             session: ConversationSession::new(options),
             action: AsyncMutex::new(()),
@@ -356,8 +377,9 @@ impl Chat {
     fn summary(&self) -> Value {
         let status = self.session.state();
         let r = self.view.record.lock().unwrap();
-        json!({"id":r.id, "agent":r.agent, "label":self.label, "cwd":r.cwd, "updated":r.updated, "status":status["status"],
-            "title":r.messages.first().and_then(|m| m["text"].as_str()).map(|v| v.chars().take(60).collect::<String>())})
+        json!({"id":r.id, "agent":r.agent, "label":self.label, "cwd":r.cwd, "updated":r.updated, "created":r.created, "status":status["status"],
+            "title":r.messages.first().and_then(|m| m["text"].as_str().filter(|s| !s.is_empty())
+                .or_else(|| m["attachments"][0]["name"].as_str())).map(|v| v.chars().take(60).collect::<String>())})
     }
 
     fn state(&self, args: &Value) -> Value {
@@ -392,9 +414,30 @@ impl Chat {
         value
     }
 
-    async fn send(&self, args: &Value) -> Result<()> {
-        let id = field(args, "message_id")?;
-        let text = field(args, "text")?.trim();
+    async fn send(
+        &self,
+        mut args: Value,
+        data: &DataContext,
+        pending: &Arc<attachments::Pending>,
+    ) -> Result<()> {
+        let files = if args.get("attachments").is_some() {
+            let body = pending.receive(&args, true)?;
+            let input = args["attachments"].take();
+            tokio::task::spawn_blocking(move || attachments::decode(input, body))
+                .await
+                .map_err(|e| RpcError::new(e.to_string()))??
+        } else {
+            vec![]
+        };
+        let id = field(&args, "message_id")?;
+        let text = if files.is_empty() {
+            field(&args, "text")?.trim()
+        } else {
+            args["text"]
+                .as_str()
+                .ok_or_else(|| RpcError::new("Missing text"))?
+                .trim()
+        };
         if id.len() > 128 || text.len() > 128 * 1024 {
             return Err(RpcError::new("Message too long"));
         }
@@ -405,7 +448,7 @@ impl Chat {
                 .iter()
                 .find(|m| m["role"] == "user" && m["id"] == id)
             {
-                return if m["text"] == text {
+                return if m["text"] == text && attachments::same(m, &files) {
                     Ok(())
                 } else {
                     Err(RpcError::new("Message id already used"))
@@ -430,9 +473,24 @@ impl Chat {
             .ensure_process(false)
             .await
             .map_err(RpcError::new)?;
+        let mut message = json!({"role":"user","text":text,"id":id});
+        let (prompt, images) = if files.is_empty() {
+            (text.to_owned(), vec![])
+        } else {
+            let data = data.clone();
+            let inline = self.inline_images;
+            let prompt = text.to_owned();
+            let delivery = tokio::task::spawn_blocking(move || {
+                attachments::store(&data, prompt, files, inline)
+            })
+            .await
+            .map_err(|e| RpcError::new(e.to_string()))??;
+            message["attachments"] = json!(delivery.metadata);
+            (delivery.text, delivery.images)
+        };
         {
             let mut r = self.view.record.lock().unwrap();
-            r.messages.push(json!({"role":"user","text":text,"id":id}));
+            r.messages.push(message);
             r.updated = self.view.clock.now();
             r.running = true;
             r.output_bytes = 0;
@@ -440,7 +498,7 @@ impl Chat {
             self.view.revision.fetch_add(1, Ordering::Relaxed);
         }
         self.view.save();
-        if let Err(error) = self.session.send(text, vec![], Some(id.into())).await {
+        if let Err(error) = self.session.send(&prompt, images, Some(id.into())).await {
             self.view
                 .event(json!({"type":"result","text":error,"is_error":true}));
             return Err(RpcError::new(error));
@@ -454,6 +512,8 @@ pub(crate) struct Chats {
     data: DataContext,
     clock: SharedClock,
     directory: OnceCell<AsyncMutex<Directory>>,
+    creation: AsyncMutex<()>,
+    uploads: Arc<attachments::Pending>,
 }
 
 impl Chats {
@@ -463,15 +523,20 @@ impl Chats {
             data,
             clock,
             directory: OnceCell::new(),
+            creation: AsyncMutex::new(()),
+            uploads: Arc::default(),
         }
     }
 
     async fn load(&self) -> Result<AsyncMutex<Directory>> {
-        let mut chats = Directory::new();
+        let mut worktrees = workspaces::load(&self.data).await?;
+        let mut chats = BTreeMap::new();
         let path = self.data.data_root().join("local-chats");
         let mut files = match tokio::fs::read_dir(path).await {
             Ok(files) => files,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(AsyncMutex::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(AsyncMutex::new(Directory { chats, worktrees }));
+            }
             Err(e) => return Err(RpcError::new(e.to_string())),
         };
         while let Some(entry) = files
@@ -498,7 +563,18 @@ impl Chats {
                 }
             }
         }
-        Ok(AsyncMutex::new(chats))
+        // Import folders from the original flat chat list exactly once.
+        let previous = worktrees.len();
+        for chat in chats.values() {
+            let r = chat.view.record.lock().unwrap();
+            if !worktrees.iter().any(|c| c.cwd == r.cwd) {
+                worktrees.push(Checkout::root(&r.cwd, &r.agent));
+            }
+        }
+        if worktrees.len() != previous {
+            workspaces::save(&self.data, &worktrees).await?;
+        }
+        Ok(AsyncMutex::new(Directory { chats, worktrees }))
     }
 
     pub async fn call(&self, args: Value) -> Result<Value> {
@@ -520,35 +596,62 @@ impl Chats {
         }
         let directory = self.directory.get_or_try_init(|| self.load()).await?;
         if op == "list" {
-            let mut chats: Vec<_> = directory
-                .lock()
-                .await
-                .values()
-                .map(|c| c.summary())
-                .collect();
-            chats.sort_by_key(|c| std::cmp::Reverse(c["updated"].as_i64()));
+            let state = directory.lock().await;
+            let mut chats: Vec<_> = state.chats.values().map(|c| c.summary()).collect();
+            chats.sort_by_key(|c| c["created"].as_i64());
             let agents: Vec<_> = self
                 .drivers
                 .iter()
                 .map(|(id, driver)| json!({"id":id,"label":driver.display_name()}))
                 .collect();
-            return Ok(json!({"chats":chats,"agents":agents}));
+            return Ok(json!({"chats":chats,"agents":agents,"worktrees":state.worktrees}));
         }
-        if op == "create" {
+        if matches!(op, "create" | "create_tab" | "create_worktree") {
+            // Serialize registry changes, leaving reads, agent replies and
+            // interrupts available while Git populates a checkout.
+            let _creation = self.creation.lock().await;
             let agent = field(&args, "agent")?;
             let driver = self
                 .drivers
                 .get(agent)
                 .ok_or_else(|| RpcError::new("Unsupported local agent"))?;
             let session_id = driver.new_session_id();
-            let cwd = project(field(&args, "cwd")?).await?;
+            let mut trees = directory.lock().await.worktrees.clone();
+            let checkout = if op == "create_worktree" {
+                workspaces::create(&trees, &args, agent).await?
+            } else {
+                let cwd = project(field(&args, "cwd")?).await?;
+                match trees.iter().find(|t| t.cwd == cwd) {
+                    Some(tree) => tree.clone(),
+                    None if op == "create_tab" => return Err(RpcError::new("Unknown worktree")),
+                    None => Checkout::root(&cwd, agent),
+                }
+            };
+            let cwd = checkout.cwd.clone();
+            if op == "create_worktree" || !trees.iter().any(|c| c.cwd == cwd) {
+                trees.retain(|t| t.cwd != cwd);
+                trees.push(checkout.clone());
+                workspaces::save(&self.data, &trees).await?;
+                directory.lock().await.worktrees = trees;
+            }
+            let now = self.clock.now();
+            let created = directory
+                .lock()
+                .await
+                .chats
+                .values()
+                .map(|chat| chat.view.record.lock().unwrap().created.saturating_add(1))
+                .max()
+                .unwrap_or(now)
+                .max(now);
             let id = random_uuid();
             let record = Record {
                 id: id.clone(),
                 agent: agent.to_owned(),
                 cwd,
                 session_id,
-                updated: self.clock.now(),
+                created,
+                updated: now,
                 messages: vec![],
                 archived: false,
                 running: false,
@@ -566,14 +669,16 @@ impl Chats {
                 .replace_data_file_async(chat.view.writer.path(), bytes, 0o600)
                 .await
                 .map_err(|err| RpcError::new(format!("Unable to create local chat: {err}")))?;
-            let reply = chat.state(&Value::Null);
-            directory.lock().await.insert(id, chat);
+            let mut reply = chat.state(&Value::Null);
+            reply["checkout"] = json!(checkout);
+            directory.lock().await.chats.insert(id, chat);
             return Ok(reply);
         }
         let id = field(&args, "id")?;
         let chat = directory
             .lock()
             .await
+            .chats
             .get(id)
             .cloned()
             .ok_or_else(|| RpcError::new("Unknown local chat"))?;
@@ -584,12 +689,25 @@ impl Chats {
         if op == "state" {
             return Ok(chat.state(&args));
         }
+        if op == "attachment" {
+            let image = attachments::image(
+                chat.view.clone(),
+                self.data.clone(),
+                field(&args, "attachment_id")?.to_owned(),
+            )
+            .await
+            .map_err(RpcError::new)?;
+            return Ok(json!({"mime":image.media_type,"data":image.data}));
+        }
         let _action = chat.action.lock().await;
         if chat.view.record.lock().unwrap().archived {
             return Err(RpcError::new("Chat archived"));
         }
         match op {
-            "send" => chat.send(&args).await?,
+            "attachment_chunk" => {
+                self.uploads.receive(&args, false)?;
+            }
+            "send" => chat.send(args, &self.data, &self.uploads).await?,
             "interrupt" => {
                 chat.session.interrupt().await.map_err(RpcError::new)?;
             }
@@ -603,7 +721,7 @@ impl Chats {
                 chat.view.record.lock().unwrap().archived = true;
                 chat.view.save();
                 chat.view.writer.flush().await;
-                directory.lock().await.remove(id);
+                directory.lock().await.chats.remove(id);
                 return Ok(json!({"archived":true}));
             }
             _ => return Err(RpcError::new("Unknown local chat operation")),
@@ -615,7 +733,7 @@ impl Chats {
         let Some(chats) = self.directory.get() else {
             return;
         };
-        let chats = std::mem::take(&mut *chats.lock().await);
+        let chats = std::mem::take(&mut chats.lock().await.chats);
         futures_util::future::join_all(chats.into_values().map(|chat| async move {
             chat.session.dispose(false);
             chat.view.save();

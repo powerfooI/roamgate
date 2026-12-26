@@ -1,0 +1,198 @@
+.local-line.is-user {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 6px;
+  margin-block: 8px 22px;
+}
+
+.is-user > .local-message-body {
+  min-width: 0;
+  max-width: 88%;
+  padding: 10px 15px;
+  background: var(--accent-soft);
+  border-radius: 15px 15px 4px 15px;
+}
+
+.local-message-head,
+.local-message-head strong {
+  display: flex;
+  align-items: center;
+}
+
+.local-message-head {
+  gap: 2px;
+  color: var(--muted);
+}
+
+.local-message-head strong {
+  gap: 8px;
+  margin-right: auto;
+  font-size: 13px;
+}
+
+.is-assistant > .local-message-head {
+  margin-bottom: 7px;
+}
+
+.native-app .local-action {
+  flex: none;
+  gap: 5px;
+  padding: 6px 7px;
+  min-height: 30px;
+  font: 500 12px / 1.2 var(--ui-font);
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+}
+
+.local-action span:empty {
+  display: none;
+}
+
+.native-app .local-action:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text-strong);
+  border-color: transparent;
+}
+
+.local-raw {
+  font:
+    13px / 1.65 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  margin: 0;
+}
+
+.local-markdown .file-preview-markdown {
+  overflow: visible;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.local-markdown :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  margin: 1.15em 0 0.45em;
+  border: 0;
+  font-size: 1.04em;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
+}
+
+.local-markdown h1 {
+  font-size: 1.35em;
+}
+
+.local-markdown h2 {
+  font-size: 1.22em;
+}
+
+.local-markdown :is(ul, ol, p, pre, blockquote, table) {
+  margin: 0.7em 0;
+}
+
+.local-markdown :is(article, li, blockquote) > :first-child {
+  margin-top: 0;
+}
+
+.local-markdown :is(article, li, blockquote) > :last-child {
+  margin-bottom: 0;
+}
+
+.local-markdown li::marker {
+  color: var(--muted);
+}
+
+.local-markdown li:has(> input[type="checkbox"]:first-child) {
+  list-style: none;
+}
+
+.local-markdown input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  accent-color: var(--accent);
+}
+
+.local-markdown blockquote {
+  padding: 0.45em 0.9em;
+  border-radius: 0 6px 6px 0;
+}
+
+.local-markdown table {
+  font-size: 0.93em;
+  overflow-wrap: normal;
+}
+
+.local-markdown :is(th, td) {
+  text-align: left;
+  padding: 7px 12px;
+}
+
+.local-markdown pre:has(> .local-code-head) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.local-markdown pre:has(> .local-code-head) > code {
+  display: block;
+  padding: 12px 15px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  tab-size: 4;
+}
+
+.local-code-head {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--panel);
+  padding: 3px 6px 3px 15px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--muted);
+  font: 550 12px / 1.4 var(--ui-font);
+  user-select: none;
+}
+
+.local-markdown pre:has(> .local-code-head [aria-pressed="true"]) > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.native-app .local-code-head [aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.local-code-head > span {
+  margin-inline-end: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 760px) {
+  .local-line.is-user {
+    flex-direction: column-reverse;
+    gap: 0;
+    margin-bottom: 8px;
+  }
+  .is-user > .local-message-body {
+    max-width: 96%;
+    padding: 10px 12px;
+  }
+  .native-app .local-action {
+    min-height: 38px;
+    min-width: 38px;
+  }
+  .local-code-head {
+    padding-block: 0;
+  }
+}

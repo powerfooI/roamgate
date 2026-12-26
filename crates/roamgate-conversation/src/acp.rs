@@ -33,6 +33,9 @@ pub trait AcpFlavor: Clone + std::fmt::Debug + Default + Send + 'static {
     /// The start of the message and tool ids the codec makes
     /// (`agy-msg-1`).
     const ID_PREFIX: &'static str;
+    /// Generic adapters can take a local file reference if the agent did
+    /// not advertise image input in its initialize response.
+    const NEGOTIATE_IMAGES: bool = false;
     /// The mode where the agent goes on by itself and what it still asks
     /// is reviewed first ([`crate::reviewer`]); None: no such mode.
     const REVIEWED_MODE: Option<&'static str> = None;
@@ -484,7 +487,7 @@ fn extract_content_text(value: Option<&Value>) -> String {
     }
 }
 
-fn prompt_blocks(message: &DriverMessage) -> Vec<Value> {
+fn prompt_blocks<F: AcpFlavor>(message: &DriverMessage) -> Vec<Value> {
     let mut parts = Vec::new();
     for prelude in &message.prelude {
         if !prelude.is_empty() {
@@ -496,11 +499,16 @@ fn prompt_blocks(message: &DriverMessage) -> Vec<Value> {
     }
     for image in &message.images {
         if let (Some(media_type), Some(data)) = (&image.media_type, &image.data) {
-            parts.push(json!({
+            let mut block = json!({
                 "type": "image",
                 "mimeType": media_type,
                 "data": data,
-            }));
+            });
+            // The first turn can be queued before initialize has answered.
+            if F::NEGOTIATE_IMAGES {
+                block["local_path"] = json!(image.path);
+            }
+            parts.push(block);
         } else if !image.path.is_empty() {
             parts.push(json!({
                 "type": "text",
@@ -552,6 +560,7 @@ impl PendingPrompt {
 pub struct AcpCodec<F: AcpFlavor> {
     flavor: PhantomData<F>,
     initialized: bool,
+    supports_images: bool,
     session_ready: bool,
     /// While `session/load` is unanswered: the session/update lines then
     /// are the conversation written back (its past replies and tool
@@ -637,7 +646,16 @@ fn can_load_session(result: &Obj) -> bool {
 }
 
 impl<F: AcpFlavor> AcpCodec<F> {
-    fn encode_prompt(&mut self, prompt: PendingPrompt) -> String {
+    fn encode_prompt(&mut self, mut prompt: PendingPrompt) -> String {
+        if F::NEGOTIATE_IMAGES {
+            for block in &mut prompt.blocks {
+                if let Some(path) = block.as_object_mut().and_then(|b| b.remove("local_path"))
+                    && !self.supports_images
+                {
+                    *block = json!({"type":"text","text":format!("[Image attached: {path}]")});
+                }
+            }
+        }
         self.next_prompt_seq += 1;
         let req_id = format!("roamgate-acp-prompt-{}", self.next_prompt_seq);
         self.active_prompt_id = Some(req_id.clone());
@@ -1180,6 +1198,9 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
 
         if req_id == INIT_REQUEST_ID {
             self.initialized = true;
+            self.supports_images = result
+                .and_then(|r| r.get("agentCapabilities"))
+                .is_some_and(|caps| caps["promptCapabilities"]["image"] == true);
             self.task_control = F::NAMESPACE
                 .zip(result)
                 .is_some_and(|(ns, result)| offers_task_control(result, ns));
@@ -1365,7 +1386,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
     }
 
     fn save(&self) -> Value {
-        json!({
+        let mut state = json!({
             "initialized": self.initialized,
             "session_ready": self.session_ready,
             "loading": self.loading,
@@ -1390,10 +1411,15 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
                 .iter()
                 .map(PendingPrompt::to_value)
                 .collect::<Vec<_>>(),
-        })
+        });
+        if F::NEGOTIATE_IMAGES {
+            state["supports_images"] = json!(self.supports_images);
+        }
+        state
     }
 
     fn restore(&mut self, state: &Value) {
+        self.supports_images = state["supports_images"] == true;
         let Some(state) = state.as_object() else {
             return;
         };
@@ -1470,7 +1496,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             uuid: message.uuid.clone(),
             text: message.text.clone(),
             images: message.images.len(),
-            blocks: prompt_blocks(message),
+            blocks: prompt_blocks::<F>(message),
         };
         if !self.session_ready || self.active_prompt_id.is_some() {
             self.pending_prompts.push(pending);

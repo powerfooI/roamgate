@@ -34,9 +34,10 @@ irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamg
 Then run `roamgate` and keep it running. In another terminal, `roamgate url`
 prints the login link (`http://localhost:8787/?token=...`): open it, and the
 token in it logs you in. `roamgate url --qr` shows a QR code for your phone,
-and `roamgate doctor` diagnoses problems. Choose **Open project**, select a
+and `roamgate doctor` diagnoses problems. Choose **New workspace**, select a
 trusted directory and an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents),
-then send your first message. Choose **Herdr** in the sidebar for terminal workspaces.
+then choose **Create workspace** and send a message in the first chat tab.
+Choose **Herdr** in the sidebar for terminal workspaces.
 [Deployment](./docs/DEPLOYMENT.md#install-a-release) covers pinned versions,
 mirrors, services, and updates.
 

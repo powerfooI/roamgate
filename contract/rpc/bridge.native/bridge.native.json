@@ -11,6 +11,8 @@
           "list",
           "folders",
           "create",
+          "create_tab",
+          "create_worktree",
           "state",
           "send",
           "interrupt",
@@ -19,13 +21,21 @@
           "files",
           "preview",
           "changes",
-          "diff"
+          "diff",
+          "attachment",
+          "attachment_chunk"
         ]
       },
       "id": {
         "type": "string"
       },
       "agent": {
+        "type": "string"
+      },
+      "workspace": {
+        "type": "string"
+      },
+      "branch": {
         "type": "string"
       },
       "cwd": {
@@ -57,6 +67,35 @@
       },
       "old_path": {
         "type": "string"
+      },
+      "attachment_id": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "required": ["name", "size"],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5242880
+            }
+          }
+        }
+      },
+      "data": {
+        "type": "string",
+        "maxLength": 524288
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0
       }
     },
     "required": ["op"]
@@ -66,6 +105,18 @@
     "properties": {
       "id": {
         "type": "string"
+      },
+      "worktrees": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "checkout": {
+        "type": "object"
+      },
+      "created": {
+        "type": "integer"
       },
       "chats": {
         "type": "array",
@@ -150,6 +201,12 @@
       },
       "truncated": {
         "type": "boolean"
+      },
+      "data": {
+        "type": "string"
+      },
+      "mime": {
+        "type": "string"
       }
     }
   },

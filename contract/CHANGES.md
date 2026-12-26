@@ -6,6 +6,24 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.150
+
+inventory: 3a98a632ca77643c1bbe7aba363b5e31f1094ad2cfd207f25ec6158da3b77b7a
+
+- `bridge.native` adds `attachment_chunk`, accepts attachments on `send`
+  and reads a saved image with
+  `attachment` in its owning chat. The front stores files under
+  `data:local-attachments` and keeps their metadata in the user message.
+
+## 1.149
+
+inventory: 69d20306998de17377fa262874b996065fded057bb40e2633d0c1aa88e1e966a
+
+- `bridge.native` lists workspace checkouts and tabs in creation order.
+  `create_worktree` adds or links a Git checkout with its first chat.
+  `create_tab` starts a separate conversation in an existing checkout.
+- Storage adds `data:local-workspaces.json`. Older chats keep their identifiers.
+
 ## 1.148
 
 inventory: a894ec03994b615753433386481c95ce34bb2b54cfc0f1a03cc673e916dfbbd4

@@ -83,7 +83,7 @@ Add `~/.local/bin` to PATH if the installer says so.
    `http://localhost:8787/?token=...`; open it in a browser, and the token in
    it logs you in. The login page also takes that token, which stays in
    `~/.config/roamgate/auth-token` (`roamgate auth show` tells where).
-3. Choose **Open project** and a [local agent](#local-chat-agents). For
+3. Choose **New workspace**, a trusted folder and a [local agent](#local-chat-agents). For
    terminal workspaces choose **Herdr** in the sidebar or
    open `/?herdr=1`.
 
@@ -128,7 +128,7 @@ against each run's own packages this way (`cargo xtask getting-started`).
 ## Local chat agents
 
 Start Roamgate as the account that runs your agent CLIs. The
-[project picker](../FEATURES.md#local-chats) lists supported drivers.
+[workspace form](../FEATURES.md#local-chats) lists supported drivers.
 Install and sign in to the chosen CLI separately, and check the server
 process's PATH if the first message reports a missing executable.
 

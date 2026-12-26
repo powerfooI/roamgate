@@ -1,0 +1,127 @@
+name: local attachments stay in the sending chat and survive restart without Herdr
+family: bridge
+tier: T1
+server:
+  herdr: false
+  fakes:
+    claude:
+      turns:
+        - - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "Received",
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: create, agent: claude, cwd: "${ROOT}" }
+    save: { chat: /result/id }
+  - call: bridge.native
+    params: { op: create_tab, agent: codex, cwd: "${ROOT}" }
+    save: { other: /result/id }
+  - call: bridge.native
+    params:
+      op: send
+      id: "${chat}"
+      text: ""
+      message_id: bad
+      offset: 0
+      data: "YQ=="
+      attachments: [{ name: "../secret", size: 1 }]
+    error: { message: "{{contains:Invalid attachment name}}" }
+  - call: bridge.native
+    params:
+      op: send
+      id: "${chat}"
+      text: ""
+      message_id: bad
+      offset: 0
+      data: "?"
+      attachments: [{ name: "s.png", size: 1 }]
+    error: { message: "{{contains:Invalid attachment encoding}}" }
+  - call: bridge.native
+    params:
+      &chunk {
+        op: attachment_chunk,
+        id: "${chat}",
+        message_id: picture,
+        offset: 0,
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      }
+    reply: { ok: true }
+  - call: bridge.native
+    params:
+      {
+        op: attachment_chunk,
+        id: "${other}",
+        message_id: picture,
+        offset: 1,
+        data: "YQ==",
+      }
+    error: { message: "{{contains:Incomplete upload}}" }
+  - fake_calls: { program: claude, count: 0 }
+  - call: bridge.native
+    params: &send
+      op: send
+      id: "${chat}"
+      text: ""
+      message_id: picture
+      offset: 70
+      data: "YQ=="
+      attachments:
+        - { name: image.png, size: 70 }
+        - { name: app.ts, size: 1 }
+    reply: { ok: true }
+  - call: bridge.native
+    params: { op: state, id: "${chat}" }
+    until: { status: idle }
+    reply:
+      title: image.png
+      messages:
+        - role: user
+          text: ""
+          attachments:
+            - { name: image.png, mime: image/png }
+            - { name: app.ts, mime: null, size: 1 }
+        - { role: assistant, text: Received }
+    save:
+      {
+        image: /result/messages/0/attachments/0/id,
+        file: /result/messages/0/attachments/1/id,
+      }
+  - call: bridge.native
+    params: *chunk
+    reply: { ok: true }
+  - call: bridge.native
+    params: *send
+    reply: { ok: true }
+  - call: bridge.native
+    params:
+      {
+        op: send,
+        id: "${chat}",
+        text: "",
+        message_id: picture,
+        offset: 0,
+        data: "YQ==",
+        attachments: [{ name: "image.png", size: 1 }],
+      }
+    error: { message: "{{contains:Message id already used}}" }
+  - call: bridge.native
+    params: { op: attachment, id: "${other}", attachment_id: "${image}" }
+    error: { message: "{{contains:Image unavailable}}" }
+  - call: bridge.native
+    params: { op: attachment, id: "${chat}", attachment_id: "${file}" }
+    error: { message: "{{contains:Image unavailable}}" }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.native
+    params: { op: attachment, id: "${chat}", attachment_id: "${image}" }
+    reply:
+      {
+        mime: "image/png",
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      }
