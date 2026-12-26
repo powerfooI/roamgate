@@ -1,0 +1,179 @@
+name: a switch blocked only by background tasks is queued, then applied once they end
+family: agent_chat
+description: >
+  A conversation-mode session with a background task running cannot be
+  restarted onto another launch profile: agent_profile.switch answers
+  queued (not a refusal), agent_profile.get says what waits, and once the
+  task ends the switch is applied on its own (the process restarts on the
+  new profile) and the queued switch is gone. A switch with queue: false
+  (the account chain's own moves) is refused as before, saying it waits.
+# Conversation mode's pane holder is typed into the pane's POSIX shell.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      - { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-777777777777,
+          }
+    terminals:
+      p1: { args: [] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    claude:
+      answers:
+        - match: "start the watcher"
+          turn:
+            - { $echo_user: true }
+            - {
+                type: system,
+                subtype: init,
+                session_id: "{{session_id}}",
+                cwd: /work,
+                model: claude-opus,
+              }
+            - {
+                type: system,
+                subtype: task_started,
+                task_id: bg-1,
+                is_backgrounded: true,
+                session_id: "{{session_id}}",
+              }
+            - {
+                type: result,
+                subtype: success,
+                is_error: false,
+                result: Watcher started,
+                session_id: "{{session_id}}",
+              }
+        - match: "stop the watcher"
+          turn:
+            - { $echo_user: true }
+            - {
+                type: system,
+                subtype: task_notification,
+                task_id: bg-1,
+                status: completed,
+                session_id: "{{session_id}}",
+              }
+            - {
+                type: result,
+                subtype: success,
+                is_error: false,
+                result: Watcher stopped,
+                session_id: "{{session_id}}",
+              }
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: ok,
+            session_id: "{{session_id}}",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: settings.profiles.update
+    params:
+      list:
+        - {
+            name: Other,
+            agent: claude,
+            builtin: false,
+            env: [{ name: ANTHROPIC_MODEL, value: claude-other }],
+            unset: [],
+          }
+      default: Claude
+    any_outcome: true
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.handover
+    id: take
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: take
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: start the watcher, uuid: u-1 }
+    within_ms: 20000
+    reply: { status: "{{re:^(sent|queued)$}}", id: u-1 }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { pane_id: p1, text: Watcher started } }
+  # The chain's own move is refused as before, saying what it waits for.
+  - call: agent_profile.switch
+    params:
+      {
+        pane_id: p1,
+        session_id: 11111111-2222-4333-8444-777777777777,
+        launch: Other,
+        queue: false,
+      }
+    reply: { ok: false, reason: "{{string}}", waits: background }
+  # The user's switch is queued.
+  - call: agent_profile.switch
+    params:
+      {
+        pane_id: p1,
+        session_id: 11111111-2222-4333-8444-777777777777,
+        launch: Other,
+      }
+    reply:
+      {
+        ok: true,
+        queued: true,
+        waits: background,
+        session_id: 11111111-2222-4333-8444-777777777777,
+        profile: Other,
+        account: null,
+        reason: Switch to Other waits for background tasks,
+      }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply:
+      {
+        queued:
+          {
+            profile: Other,
+            account: null,
+            at: "{{number}}",
+            waits: background,
+          },
+      }
+  # The task ends: the queued switch is applied at its next check.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: stop the watcher, uuid: u-2 }
+    within_ms: 20000
+    reply: { status: "{{re:^(sent|queued)$}}", id: u-2 }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { pane_id: p1, text: Watcher stopped } }
+  - advance: 11000
+  - expect_log:
+      {
+        contains: "accounts: queued switch applied after the background tasks ended",
+        within_ms: 20000,
+      }
+  - call: agent_profile.get
+    params: { pane_id: p1 }
+    reply: { launch: Other, queued: "{{absent}}" }
+  # Applied through the same restart a switch makes.
+  - expect_log:
+      { contains: "conversation process restarts with the session's profile" }

@@ -591,6 +591,10 @@ pub struct AcpCodec<F: AcpFlavor> {
     tools: Obj,
     /// The control request that lists the models, while unanswered.
     list_request: Option<String>,
+    /// The agent offers its models as a `model` configuration option
+    /// (`configOptions`): listing them sets that option to its current
+    /// value, whatever method switches the model (AGY's `session/set_model`).
+    config_models: bool,
     /// `initialize` said the agent takes its subagents' messages
     /// ([`AcpFlavor::NAMESPACE`]).
     task_control: bool,
@@ -719,6 +723,7 @@ impl<F: AcpFlavor> AcpCodec<F> {
         if let Some((current, offered)) = config_model(result) {
             if !offered.is_empty() {
                 self.available_models = offered;
+                self.config_models = true;
             }
             if !current.is_empty() {
                 self.current_model = Some(current.clone());
@@ -1071,6 +1076,12 @@ impl<F: AcpFlavor> AcpCodec<F> {
                 },
             }));
         }
+        self.config_model_line(model, request_id)
+    }
+
+    /// Sets the `model` configuration option; its answer carries every
+    /// configuration option, the models offered among them.
+    fn config_model_line(&self, model: &str, request_id: &str) -> String {
         line(json!({
             "jsonrpc": "2.0",
             "id": request_id,
@@ -1325,6 +1336,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         {
             if !offered.is_empty() {
                 self.available_models = offered;
+                self.config_models = true;
             }
             if !current.is_empty() {
                 self.current_model = Some(current);
@@ -1366,6 +1378,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             "text_open": self.text_open,
             "current_model": self.current_model,
             "available_models": self.available_models,
+            "config_models": self.config_models,
             "current_mode": self.current_mode,
             "context_used": self.context_used,
             "context_size": self.context_size,
@@ -1424,6 +1437,10 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        self.config_models = state
+            .get("config_models")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         self.current_mode = state
             .get("current_mode")
             .and_then(Value::as_str)
@@ -1545,10 +1562,12 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             }
             // The models offered come with the answer to setting the model:
             // it is set to the one it runs.
-            "list_models" if !F::SET_MODEL_METHOD => {
+            // An agent whose models are a configuration option lists them
+            // the same way, even when another method switches the model.
+            "list_models" if !F::SET_MODEL_METHOD || self.config_models => {
                 let current = self.current_model.clone()?;
                 self.list_request = Some(request_id.to_owned());
-                Some(vec![self.set_model_line(&current, request_id)])
+                Some(vec![self.config_model_line(&current, request_id)])
             }
             "task_send" | "task_state" | "task_stop" => {
                 let ns = F::NAMESPACE.filter(|_| self.task_control)?;

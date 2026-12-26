@@ -1,7 +1,10 @@
 {
   "x-inventory": "event:roamgate.task_notification",
   "x-kind": "event",
-  "x-sent-by": ["server/src/connections/runtime.ts"],
+  "x-sent-by": [
+    "server/src/connections/runtime.ts",
+    "crates/roamgate/src/families/limit_resume.rs"
+  ],
   "x-status": "typed",
   "type": "object",
   "required": ["event", "data"],
@@ -56,6 +59,6 @@
       "type": "integer"
     }
   },
-  "description": "A task notification the bridge relays to pages (they turn their own tracker off).",
+  "description": "A task notification from Herdr or a background task blocked by a usage limit.",
   "additionalProperties": false
 }

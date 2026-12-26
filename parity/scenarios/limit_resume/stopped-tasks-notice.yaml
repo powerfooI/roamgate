@@ -1,0 +1,74 @@
+name: a background task hitting a usage limit notifies the user without sending a prompt
+family: limit_resume
+description: >
+  The main session answered successfully. Its background task then stopped
+  at a usage limit. Only the user receives a blocked task notification.
+  A second transcript read must not announce the same failure again.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+  files:
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:58:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            timestamp: "2025-12-31T23:58:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              { role: assistant, content: [{ type: text, text: "Done." }] },
+          }
+        - type: attachment
+          uuid: n1
+          isSidechain: false
+          timestamp: "2025-12-31T23:59:30.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          attachment:
+            type: queued_command
+            commandMode: task-notification
+            prompt: "<task-notification>\n<task-id>adba4893bc238c3cc</task-id>\n<status>failed</status>\n<summary>Agent \"Diagnose and fix odd movement\" failed: Agent terminated early due to an API error: You've hit your 5-hour limit</summary>\n</task-notification>"
+            origin:
+              kind: task-notification
+              producer: session-task
+              failure:
+                message: "You've hit your 5-hour limit · resets 12:40am"
+                details: "error type rate_limit, HTTP 429, model sent to the API: gpt-6.3-astra"
+steps:
+  - login: {}
+  - connect: {}
+  - advance: 5000
+  - expect_push: "event:roamgate.task_notification"
+    within_ms: 10000
+    message:
+      event: roamgate.task_notification
+      data:
+        kind: blocked
+        pane_id: p1
+        title: A background task hit a usage limit
+        body: "{{contains:Diagnose and fix odd movement}}"
+  - call: limit_resume.list
+    reply: { pauses: [] }
+  - advance: 360000
+  - expect_no_push: "event:roamgate.task_notification"
+  - herdr_calls: { method: agent.prompt, count: 0 }

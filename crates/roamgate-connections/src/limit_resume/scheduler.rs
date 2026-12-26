@@ -28,7 +28,8 @@ use super::connection::{LimitConnection, LimitPane};
 use super::store::LimitResumeStore;
 use crate::BoxFuture;
 use crate::usage_limit::{
-    LimitPause, LimitPauseState, LimitResumeSettings, UsageLimitStop, usage_limit_stop,
+    LimitPause, LimitPauseState, LimitResumeSettings, LimitStoppedTask, UsageLimitStop,
+    limit_stopped_tasks, usage_limit_stop,
 };
 
 mod restart;
@@ -87,6 +88,7 @@ impl Default for Timings {
 pub type Connections =
     Arc<dyn Fn() -> BoxFuture<Result<Vec<Arc<dyn LimitConnection>>, String>> + Send + Sync>;
 pub type Settings = Arc<dyn Fn() -> BoxFuture<Result<LimitResumeSettings, String>> + Send + Sync>;
+pub type OnTaskStop = Arc<dyn Fn(&str, Option<u64>, &LimitPane, &[LimitStoppedTask]) + Send + Sync>;
 pub type OnChange = Arc<dyn Fn(&str, Vec<LimitPause>) + Send + Sync>;
 pub type Log = Arc<dyn Fn(LogLevel, &str, LogFields) + Send + Sync>;
 
@@ -97,6 +99,8 @@ pub struct ResumerOptions {
     pub store: LimitResumeStore,
     /// The connection's paused sessions changed (browsers are told).
     pub on_change: Option<OnChange>,
+    /// A user notification only. It must never send a prompt to the agent.
+    pub on_task_stop: Option<OnTaskStop>,
     pub log: Option<Log>,
     pub clock: SharedClock,
     pub timings: Timings,
@@ -314,6 +318,37 @@ impl LimitResumer {
             .as_deref()
             .filter(|tail| !tail.is_empty())
             .and_then(usage_limit_stop);
+        if let Some(tail) = tail.as_deref()
+            && !pane.holder_gone
+            && !self.inner.options.observer
+            && let Some(notify) = &self.inner.options.on_task_stop
+            && tail.contains("task-notification")
+        {
+            // Only inspect newly read transcripts. Repeated scans, including
+            // after a restart, must not announce the same task stop twice.
+            let store = &self.inner.options.store;
+            let noted = store.tasks_noted(&pane.session_id);
+            let now = self.now();
+            let mut tasks = limit_stopped_tasks(tail);
+            // Keep the same bounded window as the persisted notification keys.
+            tasks.drain(..tasks.len().saturating_sub(super::store::MAX_TASKS_NOTED));
+            tasks.retain(|task| {
+                task.at
+                    .is_some_and(|at| (0..LIMIT_RESUME_STALE_MS).contains(&now.saturating_sub(at)))
+                    && !noted.contains(&task.key())
+            });
+            if !tasks.is_empty() {
+                let keys = tasks.iter().map(LimitStoppedTask::key).collect::<Vec<_>>();
+                if let Err(error) = store.note_tasks(&pane.session_id, &keys) {
+                    self.log(
+                        LogLevel::Warn,
+                        "Could not save task notifications",
+                        fields(&[("error", json!(error))]),
+                    );
+                }
+                notify(connection.id(), connection.generation(), pane, &tasks);
+            }
+        }
         self.state().cache.insert(
             cache_key,
             Cached {
@@ -359,8 +394,17 @@ impl LimitResumer {
         if !settings.enabled {
             return Ok(due(LimitPauseState::Off, None, None));
         }
+        // A skip belongs to one pause. Preserve an older skip without
+        // a known reset until we can associate it with this pause.
         if field("skip").is_some_and(|value| super::store::truthy(&value)) {
-            return Ok(due(LimitPauseState::Skipped, None, None));
+            if field("seen")
+                .and_then(|value| value.as_f64())
+                .is_none_or(|seen| seen == resets)
+            {
+                store.seen(&pane.session_id, stop.resets_at)?;
+                return Ok(due(LimitPauseState::Skipped, None, None));
+            }
+            store.set_skip(&pane.session_id, false)?;
         }
         let now = self.now();
         let (failure, sent) = {
@@ -1097,10 +1141,12 @@ impl LimitResumer {
                 "The session is not paused by a usage limit",
             ));
         };
-        self.inner
-            .options
-            .store
-            .set_skip(&entry.pane.session_id, skip)?;
+        let store = &self.inner.options.store;
+        // The skip is for this limit: it is the one seen.
+        if skip {
+            store.seen(&entry.pane.session_id, entry.stop.resets_at)?;
+        }
+        store.set_skip(&entry.pane.session_id, skip)?;
         self.log(
             LogLevel::Info,
             if skip {

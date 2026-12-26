@@ -272,6 +272,119 @@ pub fn usage_limit_stop(transcript_tail: &str) -> Option<UsageLimitStop> {
     None
 }
 
+/// A background agent (Claude Code's subagent or background task) that
+/// ended on a usage limit, from its task notification in the parent's
+/// transcript.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitStoppedTask {
+    /// The task id from the notification.
+    pub task_id: String,
+    /// What it was doing, as its notification names it.
+    pub description: String,
+    /// The model the limited request was sent to, when said.
+    pub model: Option<String>,
+    /// The limit as Claude Code said it.
+    pub message: String,
+    /// When the notification came (epoch ms), if said.
+    pub at: Option<i64>,
+}
+
+impl LimitStoppedTask {
+    /// What a note about it is kept as: once per task and per limit.
+    pub fn key(&self) -> String {
+        format!("{}|{}", self.task_id, self.at.unwrap_or_default())
+    }
+}
+
+/// The text between `open` and `close` in `text`.
+fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = text.find(open)? + open.len();
+    let end = text[start..].find(close)? + start;
+    Some(&text[start..end])
+}
+
+/// The background agents whose latest notification in `transcript_tail`
+/// says they ended on a usage limit: Claude Code's structured
+/// `origin.failure` of a session task (its details say `rate_limit`), not
+/// the summary's words. A later notification of the same task without a
+/// failure (it went on) takes it off.
+pub fn limit_stopped_tasks(transcript_tail: &str) -> Vec<LimitStoppedTask> {
+    let mut latest = indexmap::IndexMap::new();
+    for line in transcript_tail.split('\n') {
+        let line = line.trim();
+        if !line.starts_with('{') || !line.contains("task-notification") {
+            continue;
+        }
+        let Ok(Value::Object(record)) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let attachment = record.get("attachment").and_then(Value::as_object);
+        let origin = record
+            .get("origin")
+            .or_else(|| attachment.and_then(|a| a.get("origin")))
+            .and_then(Value::as_object);
+        if origin.and_then(|o| o.get("kind")).and_then(Value::as_str) != Some("task-notification")
+            || origin
+                .and_then(|o| o.get("producer"))
+                .and_then(Value::as_str)
+                .is_some_and(|producer| producer != "session-task")
+        {
+            continue;
+        }
+        let text = attachment
+            .and_then(|a| a.get("prompt"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| message_text(record.get("message")));
+        let Some(task_id) = between(&text, "<task-id>", "</task-id>").map(str::trim) else {
+            continue;
+        };
+        let failure = origin
+            .and_then(|o| o.get("failure"))
+            .and_then(Value::as_object);
+        let details = failure
+            .and_then(|f| f.get("details"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if task_id.is_empty() {
+            continue;
+        }
+        let stopped = details
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|token| token == "rate_limit");
+        let task = stopped.then(|| {
+            let summary = between(&text, "<summary>", "</summary>").unwrap_or("");
+            LimitStoppedTask {
+                task_id: task_id.to_owned(),
+                description: slice_utf16(
+                    between(summary, "Agent \"", "\"").unwrap_or(task_id),
+                    120,
+                )
+                .to_owned(),
+                model: details
+                    .split("model sent to the API: ")
+                    .nth(1)
+                    .map(|model| model.trim().trim_end_matches(')').to_owned())
+                    .filter(|model| !model.is_empty()),
+                message: failure
+                    .and_then(|f| f.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                at: record
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_millis),
+            }
+        });
+        latest.shift_remove(task_id);
+        if let Some(task) = task {
+            latest.insert(task_id.to_owned(), task);
+        }
+    }
+    latest.into_values().collect()
+}
+
 /// A record of Codex's rollout that is a turn of the conversation: a turn
 /// started or ended, or a message of the user or of the agent.
 fn is_codex_turn(record: &Map<String, Value>) -> bool {

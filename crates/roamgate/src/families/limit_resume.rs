@@ -32,15 +32,16 @@ use roamgate_channel::peer::IncomingCall;
 use roamgate_channel::protocol::{Push, RpcError};
 use roamgate_connections::BoxFuture;
 use roamgate_connections::limit_resume::connection::{
-    HostConnection, LimitConnection, LimitHost, ModPane, OwnedPane,
+    HostConnection, LimitConnection, LimitHost, LimitPane, ModPane, OwnedPane,
 };
 use roamgate_connections::limit_resume::restart::RestartStore;
 use roamgate_connections::limit_resume::scheduler::{
-    Hold, LimitResumer, RestartOptions, ResumerOptions, Timings, WeakLimitResumer,
+    Hold, LimitResumer, OnTaskStop, RestartOptions, ResumerOptions, Timings, WeakLimitResumer,
 };
 use roamgate_connections::limit_resume::store::{LimitResumeStore, StoreFile};
 use roamgate_connections::usage_limit::{
-    LIMIT_PAUSES_EVENT, LimitPause, LimitPauseState, LimitResumeSettings, PaneOwner,
+    LIMIT_PAUSES_EVENT, LimitPause, LimitPauseState, LimitResumeSettings, LimitStoppedTask,
+    PaneOwner,
 };
 use serde_json::{Value, json};
 
@@ -347,11 +348,65 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
             logger.log(level, message, Some(&fields));
         }) as Log
     });
+    // Report blocked tasks through the existing notification preferences.
+    // This path never calls the resumer, changes profiles or writes to a pane.
+    let on_task_stop = owned.then(|| {
+        let cx = cx.clone();
+        Arc::new(
+            move |connection: &str,
+                  generation: Option<u64>,
+                  pane: &LimitPane,
+                  tasks: &[LimitStoppedTask]| {
+                let title = if tasks.len() == 1 {
+                    "A background task hit a usage limit".to_owned()
+                } else {
+                    format!("{} background tasks hit a usage limit", tasks.len())
+                };
+                let body = tasks
+                    .iter()
+                    .map(|task| {
+                        let name = match &task.model {
+                            Some(model) => format!("{} ({model})", task.description),
+                            None => task.description.clone(),
+                        };
+                        if task.message.is_empty() {
+                            name
+                        } else {
+                            format!("{name} - {}", task.message)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let body = roamgate_base::log::slice_utf16(&body, 512);
+                cx.push(Push {
+                    message: json!({"event": "roamgate.task_notification", "data": {
+                        "type": "roamgate.task_notification", "kind": "blocked", "agent": "Claude",
+                        "title": title, "body": body, "pane_id": pane.pane_id,
+                        "workspace_id": null, "tab_id": null,
+                    }}),
+                    connection_id: Some(connection.to_owned()),
+                    connection_generation: generation,
+                    ..Push::default()
+                });
+                if pane.owner == PaneOwner::Conversation {
+                    super::standalone::tell(
+                        &cx,
+                        "internal.conversation.notice",
+                        json!({
+                            "connection_id": connection, "pane_id": pane.pane_id,
+                            "kind": "usage_limit", "text": format!("{title}\n{body}"),
+                        }),
+                    );
+                }
+            },
+        ) as OnTaskStop
+    });
     let resumer = LimitResumer::new(ResumerOptions {
         connections,
         settings,
         store,
         on_change,
+        on_task_stop,
         log,
         clock: cx.clock.clone(),
         timings: Timings::default(),

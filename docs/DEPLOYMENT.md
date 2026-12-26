@@ -954,13 +954,18 @@ under `limit_resume` in `settings.json`:
 A session is resumed only while its transcript still ends on that limit
 (not when you resumed it yourself), and once per reset: if the limit stops
 it again with the same reset time, it waits for you; a new reset schedules
-it again. Each paused session offers **Resume now** and **Don't resume**,
-which holds that session until **Resume at the reset** undoes it. Roamgate
-keeps, by session id, the reset each session was seen paused by, the reset
-it was resumed for and **Don't resume** in `limit-resume.json` in its data
-directory. After a restart it resumes the pauses it saw before their time,
-up to a day late; a pause whose time passed before Roamgate saw it (the
-server or that connection was down) waits for **Resume now**.
+it again. **Resume now** continues a paused session immediately.
+**Don't resume** skips only the current reset. **Resume at the reset**
+undoes that choice. Roamgate records the reset seen, the reset resumed
+and the skip choice for each session in `limit-resume.json` in the data
+directory. After a restart, Roamgate resumes a pause it saw before the
+reset up to a day late. If the server or connection was down until after
+the reset, the session waits for **Resume now**.
+
+When a background task hits a usage limit, Roamgate sends a blocked task
+notification and shows the failure in conversation mode. The notification
+does not start a turn. The same file retains the last 50 notification keys
+per session to prevent repeated alerts after a restart.
 
 ## Agent profiles
 

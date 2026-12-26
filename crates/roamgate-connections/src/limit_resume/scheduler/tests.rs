@@ -211,6 +211,7 @@ struct Setup {
     clock: TestClock,
     settings: Arc<Mutex<LimitResumeSettings>>,
     changes: Changes,
+    notices: Arc<Mutex<Vec<String>>>,
     store: LimitResumeStore,
     connections: Arc<Mutex<Vec<Arc<dyn LimitConnection>>>>,
 }
@@ -252,6 +253,8 @@ fn setup_as(
     let listed = connections.clone();
     let current = settings.clone();
     let recorded = changes.clone();
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let blocked = notices.clone();
     let resumer = LimitResumer::new(ResumerOptions {
         connections: Arc::new(move || {
             let list = listed.lock().unwrap().clone();
@@ -265,6 +268,12 @@ fn setup_as(
         on_change: Some(Arc::new(move |id: &str, pauses| {
             recorded.lock().unwrap().push((id.to_owned(), pauses));
         })),
+        on_task_stop: Some(Arc::new(move |_, _, _, tasks| {
+            blocked
+                .lock()
+                .unwrap()
+                .extend(tasks.iter().map(LimitStoppedTask::key));
+        })),
         log: None,
         clock: Arc::new(clock.clone()),
         timings: Timings::default(),
@@ -276,6 +285,7 @@ fn setup_as(
         clock,
         settings,
         changes,
+        notices,
         store,
         connections,
     }
@@ -557,6 +567,33 @@ async fn don_t_resume_holds_the_session_undone_it_is_resumed_at_the_reset() {
 }
 
 #[tokio::test]
+async fn a_skip_from_an_earlier_limit_leaves_a_new_limit_scheduled() {
+    // The session was skipped on a limit a day ago (the chain moved it on,
+    // or "Don't resume"): its new limit is a new pause, scheduled again, and
+    // the old skip goes.
+    let (local, _state) = fake("local", vec![paused("w1:p1", Opts::default())]);
+    let run = setup(vec![local], defaults(), None, T0);
+    run.store
+        .seen("session-w1:p1", RESET - 24 * 3_600_000)
+        .unwrap();
+    run.store.set_skip("session-w1:p1", true).unwrap();
+    run.resumer.scan_all().await;
+    let pause = run.resumer.list("local")[0].clone();
+    assert_eq!(pause.state, LimitPauseState::Scheduled);
+    assert!(
+        run.store
+            .get("session-w1:p1")
+            .unwrap()
+            .get("skip")
+            .is_none()
+    );
+    // A skip said on this limit holds it.
+    run.resumer.set_skip("local", "w1:p1", true).await.unwrap();
+    assert_eq!(run.resumer.list("local")[0].state, LimitPauseState::Skipped);
+    run.resumer.stop();
+}
+
+#[tokio::test]
 async fn with_the_setting_off_paused_sessions_are_shown_but_not_resumed() {
     let (local, state) = fake("local", vec![paused("w1:p1", Opts::default())]);
     let run = setup(
@@ -825,3 +862,91 @@ async fn an_owner_adopts_what_the_observer_read() {
 }
 
 mod restart;
+
+/// A background agent's notification that it ended on a usage limit, as
+/// Claude Code writes it in the parent's transcript.
+fn task_stopped(task_id: &str, at: &str) -> Value {
+    json!({
+        "type": "attachment", "isSidechain": false, "timestamp": at,
+        "attachment": {
+            "type": "queued_command",
+            "prompt": format!("<task-notification>\n<task-id>{task_id}</task-id>\n<status>failed</status>\n<summary>Agent \"Diagnose and fix odd movement\" failed: Agent terminated early due to an API error: You've hit your 5-hour limit</summary>\n</task-notification>"),
+            "commandMode": "task-notification",
+            "origin": {"kind": "task-notification", "producer": "session-task", "failure": {
+                "message": "You've hit your 5-hour limit · resets 12:40am (America/Santiago)",
+                "details": "error type rate_limit, HTTP 429, request id x, model sent to the API: gpt-6.3-astra",
+            }},
+        },
+    })
+}
+
+fn task_done(task_id: &str) -> Value {
+    json!({
+        "type": "attachment", "isSidechain": false, "timestamp": "2026-11-07T04:40:00.000Z",
+        "attachment": {"type": "queued_command", "commandMode": "task-notification",
+            "prompt": format!("<task-notification>\n<task-id>{task_id}</task-id>\n<status>completed</status>\n</task-notification>"),
+            "origin": {"kind": "task-notification", "producer": "session-task"}},
+    })
+}
+
+/// A session that goes on (its last turn answered), whose background
+/// agent a usage limit stopped at 04:33:24Z.
+fn going_on(pane_id: &str, status: &str) -> FakePane {
+    FakePane {
+        pane: LimitPane {
+            pane_id: pane_id.into(),
+            session_id: format!("session-{pane_id}"),
+            owner: PaneOwner::Conversation,
+            status: status.into(),
+            holder_gone: false,
+            stop: None,
+        },
+        tail: jsonl(&[
+            user_record("Fix the tests"),
+            answer_record(),
+            task_stopped("adba4893bc238c3cc", "2026-11-07T04:33:24.450Z"),
+        ]),
+    }
+}
+
+#[test]
+fn a_background_agent_s_usage_limit_is_read_from_its_structured_failure() {
+    let tail = jsonl(&[
+        task_stopped("a1", "2026-11-07T04:33:24.450Z"),
+        task_stopped("a2", "2026-11-07T04:33:25.450Z"),
+        task_done("a2"),
+        // A server error must not trigger a usage notice.
+        json!({"type": "attachment", "attachment": {"type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>a3</task-id>\n<status>failed</status>\n</task-notification>",
+            "origin": {"kind": "task-notification", "failure": {"message": "boom", "details": "error type server_error"}}}}),
+    ]);
+    let tasks = crate::usage_limit::limit_stopped_tasks(&tail);
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0].task_id, "a1");
+    assert_eq!(tasks[0].description, "Diagnose and fix odd movement");
+    assert_eq!(tasks[0].model.as_deref(), Some("gpt-6.3-astra"));
+    assert!(tasks[0].message.contains("resets 12:40am"));
+}
+
+#[tokio::test]
+async fn a_stopped_task_notifies_once_without_prompting_the_session() {
+    let (local, state) = fake("local", vec![going_on("w4E:p1", "idle")]);
+    let run = setup(vec![local], defaults(), None, T0 + 30_000);
+    run.resumer.scan_all().await;
+    assert_eq!(run.notices.lock().unwrap().len(), 1);
+    run.jump(6 * 60_000).await;
+    run.resumer.scan_all().await;
+    assert_eq!(run.notices.lock().unwrap().len(), 1);
+    tail_push(
+        &state,
+        &[task_stopped(
+            "adba4893bc238c3cc",
+            "2026-11-07T04:34:00.000Z",
+        )],
+    );
+    run.jump(6 * 60_000).await;
+    run.resumer.scan_all().await;
+    assert_eq!(run.notices.lock().unwrap().len(), 2);
+    assert!(sent(&state).is_empty());
+    run.resumer.stop();
+}

@@ -62,6 +62,30 @@
   color: var(--text);
 }
 
+/* A switch waiting for the session's background tasks, with its Cancel. */
+.terminal-pane-action.profile-queued,
+.terminal-pane-toolbar.is-over-chat .terminal-pane-action.profile-queued {
+  gap: 6px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  cursor: default;
+}
+
+.profile-queued-cancel {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.profile-queued-cancel:hover,
+.profile-queued-cancel:focus-visible {
+  background: var(--accent-soft, var(--surface-hover));
+}
+
 /* A lone profile's chip only says the model: nothing to open. */
 .terminal-pane-action.profile-chip.is-model {
   cursor: default;

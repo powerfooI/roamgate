@@ -1211,6 +1211,9 @@ Inspector state is scoped to each checkout; see
   running or not (that turn keeps its model). The chat says which model it
   is now, or why Claude refused it, and the choice holds when the process
   restarts (idle stop, hand-back) until the session has answered with it.
+  On an agent that lists its own models (AGY, maki, Codex), the picker shows
+  those models and marks the current one. After you switch agents, the
+  profile menu identifies the active agent and its model.
   `/mcp` opens the session's MCP servers: each one's state, where it comes
   from and its tools, with Reconnect, Enable or Disable (kept for the
   project, in the terminal too) and Sign in for one that needs it. A
@@ -1304,7 +1307,11 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**
   and **Run with**, the session's own account usage under its
-  header, and a link to the Usage view. Your own `claude` and `codex` (a plain one in a terminal,
+  header, and a link to the Usage view. If switching profiles would
+  interrupt background tasks, the switch waits for them to finish. You
+  can choose **Cancel** or select a different profile while you wait.
+  The request expires after a day. Your own `claude` and `codex` (a plain
+  one in a terminal,
   a session that chose no account) run on the account the Usage view
   names for them, which moves with the chain. Coming from clauth, the
   settings offer to import its accounts, chain and lines; **Take over from
@@ -1324,10 +1331,11 @@ profiles](docs/DEPLOYMENT.md#account-profiles).
   where you stopped, and restart the background agents and workflows the
   limit stopped) as you would, typed into the idle terminal or queued in
   the conversation, waking it. Only once per reset, and not if you resumed
-  it already. **Resume now** sends it at once; **Don't resume** leaves that
-  session to you (**Resume at the reset** undoes it). Ranger sees the pause
-  too. The switch, the margin and the message are in Preferences >
-  Sessions. See [Resuming after a usage
+  it already. **Resume now** sends it at once. **Don't resume** skips
+  only this reset (**Resume at the reset** undoes it). Ranger sees the pause
+  too. If a background task hits a usage limit, Roamgate reports the
+  blocked task without sending a message to the agent. The switch, the
+  margin and the message are in Preferences > Sessions. See [Resuming after a usage
 limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   A message queued in a Claude chat can be taken back before the agent
   reads it (the cross beside **Queued**) or into the box to edit (the
