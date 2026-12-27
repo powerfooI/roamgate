@@ -10,7 +10,6 @@ import {
   MessageSquare,
   PanelLeft,
   Plus,
-  Terminal,
   Files,
   X,
 } from "lucide-react";
@@ -18,6 +17,7 @@ import { bridge, logoutBrowserSession } from "./api";
 import { roamgateLocalStorage, roamgateSessionStorage } from "./browserStorage";
 import { localChatDraftKey } from "./terminalComposer";
 import { AgentIcon } from "./components/AgentIcon";
+import { WorkspaceModeSwitch } from "./components/WorkspaceModeSwitch";
 import {
   call,
   forgetLocalFiles,
@@ -35,6 +35,7 @@ import {
 import { ProjectFiles } from "./components/ProjectFiles";
 import {
   NativeWorkspaceForm,
+  WorkspaceFolderChoice,
   basename,
   treeName,
   type Checkout,
@@ -45,6 +46,7 @@ import "./NativeApp.css";
 
 const selectedKey = "project.activeChat";
 type Catalog = { worktrees: Checkout[]; chats: Chat[]; agents: Agent[] };
+type Start = (Creation | { kind: "folders" }) & { fromFolders?: boolean };
 type View = "Chat" | "Files" | "Changes";
 const views = { Chat: MessageSquare, Files, Changes: GitCompare };
 
@@ -130,7 +132,7 @@ function initialChat() {
 export default function NativeApp() {
   const [catalog, setCatalog] = useState<Catalog>();
   const [selected, setSelected] = useState(initialChat);
-  const [creation, setCreation] = useState<Creation>();
+  const [creation, setCreation] = useState<Start & { attempt: number }>();
   const remembered = useRef(new Map<string, string>());
   const [view, setView] = useState<View>("Chat");
   const [sidebar, setSidebar] = useState(false);
@@ -206,11 +208,28 @@ export default function NativeApp() {
     else if (url.href !== location.href) history.pushState(null, "", url);
     select(id);
   }
-  function begin(value: Creation) {
+  function begin(value: Start) {
     setError("");
     setSidebar(false);
-    setCreation(value);
+    setCreation((previous) => ({
+      ...value,
+      attempt: (previous?.attempt ?? 0) + 1,
+    }));
   }
+  function chooseFolder(tree?: Checkout) {
+    begin(
+      tree
+        ? { kind: "worktree", tree, fromFolders: true }
+        : { kind: "workspace", fromFolders: true },
+    );
+  }
+  const dismissCreation = useCallback(() => {
+    setCreation((previous) =>
+      previous?.fromFolders
+        ? { kind: "folders", attempt: previous.attempt + 1 }
+        : undefined,
+    );
+  }, []);
   function visit(item: Checkout, available: Chat[]) {
     const id = remembered.current.get(item.cwd);
     const tab = available.find((c) => c.id === id) ?? available[0];
@@ -223,7 +242,7 @@ export default function NativeApp() {
     const dismiss = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (sidebar) setSidebar(false);
-      else setCreation(undefined);
+      else dismissCreation();
     };
     window.addEventListener("popstate", pop);
     window.addEventListener("keydown", dismiss);
@@ -231,7 +250,7 @@ export default function NativeApp() {
       window.removeEventListener("popstate", pop);
       window.removeEventListener("keydown", dismiss);
     };
-  }, [select, sidebar]);
+  }, [select, sidebar, dismissCreation]);
   function open(created: Created) {
     const { checkout, ...newChat } = created;
     setCatalog((prev) => {
@@ -290,7 +309,7 @@ export default function NativeApp() {
     group.push(tab);
     groups.set(tab.cwd, group);
   }
-  const form = creation ?? { kind: "workspace" as const };
+  const form = creation ?? { kind: "folders" as const };
   return (
     <div
       className={
@@ -320,18 +339,11 @@ export default function NativeApp() {
             <X size={18} />
           </button>
         </header>
-        <nav className="project-mode" aria-label="Workspace mode">
-          <span aria-current="page">
-            <MessageSquare size={15} /> Native Chat
-          </span>
-          <a href="/?herdr=1" title="Open Herdr workspaces">
-            <Terminal size={16} /> Herdr
-          </a>
-        </nav>
+        <WorkspaceModeSwitch mode="native" />
         <button
           type="button"
           className="new-project"
-          onClick={() => begin({ kind: "workspace" })}
+          onClick={() => begin({ kind: "folders" })}
         >
           <FolderPlus size={17} /> New workspace
         </button>
@@ -362,7 +374,7 @@ export default function NativeApp() {
                     (t) => t.status === "blocked",
                   ).length;
                   const active =
-                    creation && creation.kind !== "workspace"
+                    creation && "tree" in creation
                       ? creation.tree.cwd
                       : showingChat?.cwd;
                   return (
@@ -419,9 +431,10 @@ export default function NativeApp() {
           <button
             type="button"
             className="ghost"
+            aria-label="Toggle workspaces"
             title="Toggle workspaces"
             onClick={() => {
-              if (matchMedia("(max-width: 760px)").matches) setSidebar(true);
+              if (matchMedia("(max-width: 768px)").matches) setSidebar(true);
               else setCollapsed((v) => !v);
             }}
           >
@@ -455,10 +468,10 @@ export default function NativeApp() {
             </>
           ) : (
             <strong>
-              {form.kind === "workspace"
-                ? "Workspaces"
-                : basename(form.tree.workspace) +
-                  (form.kind === "tab" ? " / " + treeName(form.tree) : "")}
+              {"tree" in form
+                ? basename(form.tree.workspace) +
+                  (form.kind === "tab" ? " / " + treeName(form.tree) : "")
+                : "Workspaces"}
             </strong>
           )}
         </header>
@@ -488,13 +501,28 @@ export default function NativeApp() {
               />
             )}
           </>
+        ) : form.kind === "folders" && roots.length > 0 ? (
+          <WorkspaceFolderChoice
+            roots={roots}
+            choose={chooseFolder}
+            cancel={chat ? dismissCreation : undefined}
+          />
         ) : (
           <NativeWorkspaceForm
-            key={form.kind + (form.kind === "workspace" ? "" : form.tree.cwd)}
-            creation={form}
+            key={
+              form.kind === "worktree"
+                ? form.attempt
+                : form.kind === "tab"
+                  ? form.tree.cwd
+                  : "workspace"
+            }
+            creation={form.kind === "folders" ? { kind: "workspace" } : form}
             agents={catalog.agents}
+            worktrees={catalog.worktrees}
             open={open}
-            cancel={chat ? () => setCreation(undefined) : undefined}
+            back={creation?.fromFolders ? dismissCreation : undefined}
+            cancel={chat ? dismissCreation : undefined}
+            newBranch={chooseFolder}
           />
         )}
       </main>

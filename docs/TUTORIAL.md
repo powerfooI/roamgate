@@ -10,16 +10,18 @@
 1. [Install Roamgate](./DEPLOYMENT.md#install-a-release) on the computer where
    you use your coding agent. Start `roamgate` and leave it running.
 2. Run `roamgate url` in another terminal. Open the login link on that computer.
-3. Choose **New workspace**, browse to a trusted folder and select an
+3. Choose **New workspace**. If a list of workspace folders appears, choose
+   **Add folder**. Browse to a trusted folder and select an
    [agent CLI](./DEPLOYMENT.md#local-chat-agents) you have signed in to.
    Choose **Create workspace**. In the first tab under **Main checkout**,
    ask the agent to improve the README.
 4. Review the result in **Changes**. Switch back to **Chat** to ask a
    follow-up. Use **+** next to the tab to start a separate conversation.
-5. If you opened the root of a Git repository with a commit, try the branch
-   button beside its name in **Workspaces**. Enter a new branch name, select
-   an agent and choose **Create worktree**. The new checkout opens with its
-   own chat tab. Select **Main checkout** to return to the first conversation.
+5. If you opened the root of a Git repository with a commit, choose
+   **New workspace** and select that folder. Keep the suggested branch name
+   or edit it, select an agent and choose **Create worktree**. The new
+   checkout opens with its own chat tab. Select **Main checkout** to return
+   to the first conversation.
 
 Roamgate runs the CLI directly. Keeping the server awake lets you continue
 the same chat on another device.

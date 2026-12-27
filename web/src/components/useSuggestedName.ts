@@ -1,4 +1,10 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 export function useSuggestedName(
   open: boolean,
@@ -7,8 +13,7 @@ export function useSuggestedName(
 ) {
   const [value, setValue] = useState<string | null>(null);
   const pendingName = useRef<symbol | null>(null);
-  useEffect(() => {
-    if (!open) return;
+  const suggest = useCallback(() => {
     const request = Symbol();
     pendingName.current = request;
     if (typeof initialValue === "string") setValue(initialValue);
@@ -32,10 +37,15 @@ export function useSuggestedName(
         },
       );
     }
+  }, [initialValue, input]);
+
+  useEffect(() => {
+    if (!open) return;
+    suggest();
     return () => {
       pendingName.current = null;
     };
-  }, [open, initialValue, input]);
+  }, [open, suggest]);
 
   return [
     value ?? "",
@@ -44,5 +54,6 @@ export function useSuggestedName(
       setValue(name);
     },
     value === null,
+    suggest,
   ] as const;
 }

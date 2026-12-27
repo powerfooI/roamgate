@@ -24,6 +24,10 @@
   overflow: hidden;
 }
 
+.sidebar .workspace-mode-switch {
+  margin: 12px 12px 6px;
+}
+
 .sidebar-content > .panel {
   padding: 14px 10px 8px;
   border: none;
