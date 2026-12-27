@@ -449,6 +449,8 @@ shared/workspaceTree.test.ts	ancestors go from a node to the top	vector:contract
 shared/workspaceTree.test.ts	gives a group a coordinator workspace, and takes it back	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 scripts/brand-assets.test.ts	brand icons and sharing images have the declared dimensions	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/brand-assets.test.ts	legacy public image URLs serve Roamgate artwork too	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/cargo-temp.test.ts	one-shot builds clean their private target and return the command status	internal:repository tooling	Covers temporary Cargo builds and cleanup.
+scripts/cargo-temp.test.ts	the checkout hook shares sccache and disables incremental builds only in linked trees	internal:repository tooling	Covers per-worktree Cargo configuration.
 scripts/check-release-assets.test.js	publishes exactly the seven Roamgate targets and no legacy discovery paths	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	rejects missing or wrong-version assets	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	the publish workflow enforces the boundary and installs only Roamgate	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
@@ -572,6 +574,10 @@ scripts/test-home.test.ts	a test run has a home of its own, for itself and the p
 scripts/test-home.test.ts	a store whose variable a test restored falls back into that home, not the user's	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/test-home.test.ts	the Roamgate and Herdr paths of the shell that runs the tests are dropped	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/test-home.test.ts	inherited	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/ts-cache.test.ts	web hits replace stale assets with isolated, verified copies	internal:repository tooling	Covers web asset restoration and isolation.
+scripts/ts-cache.test.ts	input changes, CI and explicit bypass run the original task	internal:repository tooling	Covers cache invalidation and bypass.
+scripts/ts-cache.test.ts	only passing checks are reused and checkers have separate keys	internal:repository tooling	Covers typecheck result reuse.
+scripts/ts-cache.test.ts	parallel publishers leave a usable entry and eviction keeps recent builds	internal:repository tooling	Covers concurrent cache writes and eviction.
 scripts/tutorial-storage.test.ts	tutorial copies legacy progress once and preserves the original	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/tutorial-storage.test.ts	tutorial reads legacy progress despite write failure and retries later	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/workspaces.test.ts	workspaces share one lockfile and root development tooling	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them

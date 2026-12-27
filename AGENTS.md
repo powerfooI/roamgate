@@ -53,6 +53,11 @@ the root manifest. Keep runtime dependencies in their owning workspace.
 - `bun run typecheck:quick`: the same checks with `tsc` and no dependency
   rebuild. See [local validation](CONTRIBUTING.md#validation).
 - `bun run precommit`: run formatting, lint, full type checks, and `test:quick`.
+- For one-off Rust validation in a temporary worktree, prefer
+  `bun run cargo:temp test --locked -p <crate>`. It cleans its private
+  build directory on exit. Keep Cargo output directories separate across
+  worktrees and share [compiler cache](CONTRIBUTING.md#local-rust-builds-in-multiple-worktrees)
+  entries with sccache.
 - `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings` and
   `cargo test` (or `cargo nextest run`): the Rust checks; `cargo test -p
   roamgate-parity --test scenarios` runs the parity suite against this
