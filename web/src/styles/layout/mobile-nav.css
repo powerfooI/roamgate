@@ -742,11 +742,6 @@
     display: none;
   }
 
-  /* Keep the mark and leave room for the current workspace. */
-  .topbar .brand-title {
-    display: none;
-  }
-
   .mobile-appbar button {
     position: relative;
     display: inline-flex;

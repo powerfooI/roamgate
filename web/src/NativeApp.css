@@ -6,8 +6,7 @@
   background: var(--bg);
   font-size: 14px;
 }
-.native-app button,
-.native-app .project-mode a {
+.native-app button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -91,40 +90,8 @@
   border: 1px solid color-mix(in srgb, var(--accent) 17%, transparent);
   padding: 10px 14px;
 }
-.project-mode {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  border: 1px solid var(--border-soft);
-  background: var(--bg);
-  border-radius: 10px;
-  padding: 3px;
+.project-sidebar .workspace-mode-switch {
   margin-bottom: 14px;
-  font-size: 13px;
-  font-weight: 550;
-}
-.project-mode span,
-.project-mode a {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 7px;
-  border-radius: 7px;
-  min-height: 36px;
-}
-.project-mode span {
-  background: var(--panel-2);
-  color: var(--text-strong);
-}
-.project-mode span svg {
-  color: var(--accent);
-}
-.project-mode a {
-  color: var(--muted);
-  text-decoration: none;
-}
-.project-mode a:hover {
-  color: var(--text-strong);
-  background: var(--panel);
 }
 .project-list {
   flex: 1;
@@ -361,6 +328,12 @@
   font-size: 12px;
   margin-top: 8px;
 }
+.local-projects #worktree-branch[aria-invalid="true"] {
+  border-color: var(--danger-text);
+}
+.worktree-base [role="alert"] {
+  padding: 0;
+}
 .project-start {
   display: flex;
   flex: 1;
@@ -378,23 +351,61 @@
 .project-mark {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 15px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent);
-  margin-bottom: 18px;
 }
-.local-projects h1 {
+.native-app .local-projects h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: 29px;
   font-weight: 620;
   line-height: 1.24;
   letter-spacing: -0.035em;
-  margin-bottom: 9px;
+  margin-bottom: 12px;
 }
 .local-projects h2 {
   font-size: 22px;
   letter-spacing: -0.02em;
+}
+.workspace-folders {
+  display: grid;
+  gap: 8px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  margin: 16px -3px;
+  padding: 3px;
+}
+.workspace-folders button {
+  gap: 12px;
+  padding: 13px 14px;
+  text-align: left;
+  background: var(--panel);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.workspace-folders button:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.workspace-folders button > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.workspace-folders small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.local-projects .worktree-base + .native-actions {
+  margin-top: 18px;
 }
 .local-chat-row {
   display: flex;
@@ -419,7 +430,7 @@
 }
 .project-agents {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(164px, 45%), 1fr));
   gap: 8px;
   margin: 21px 0 16px;
   min-width: 0;
@@ -433,10 +444,10 @@
 .project-agents label {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   cursor: pointer;
   background: var(--panel);
-  padding: 9px 12px;
+  padding: 9px;
   border-radius: 10px;
   border: 1px solid var(--border);
   font-size: 13px;
@@ -588,12 +599,12 @@
 .project-files .removed {
   color: var(--danger-text);
 }
-@media (min-width: 761px) {
+@media (width > 768px) {
   .compact-nav .project-sidebar {
     display: none;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 768px) {
   .project-sidebar {
     display: none;
     position: fixed;
@@ -603,6 +614,9 @@
   }
   .show-nav .project-sidebar {
     display: flex;
+  }
+  .project-sidebar header {
+    height: 60px;
   }
   .native-app .project-close {
     display: flex;
@@ -623,7 +637,6 @@
     gap: 6px;
     min-height: 50px;
   }
-  .project-mode a,
   .project-header button.ghost,
   .native-app .project-sidebar button.ghost {
     min-height: 40px;
@@ -632,12 +645,7 @@
   .project-start {
     padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
   }
-  .project-mark {
-    width: 44px;
-    height: 44px;
-    margin-bottom: 14px;
-  }
-  .local-projects h1 {
+  .native-app .local-projects h1 {
     font-size: 25px;
   }
   .local-projects :is(#project-folder, #worktree-branch) {
@@ -645,6 +653,9 @@
   }
   .local-cwd {
     margin-top: 14px;
+  }
+  .local-cwd button.ghost {
+    min-height: 40px;
   }
   .project-agents {
     margin: 16px 0;

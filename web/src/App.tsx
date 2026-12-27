@@ -13,7 +13,7 @@ import { useMarkAgentsSeen } from "./agentSeen";
 import { useActivityPresence } from "./useActivityPresence";
 import { createPortal, flushSync } from "react-dom";
 import { bridge } from "./api";
-import { projectsUrl } from "./workspaceRoute";
+import { WorkspaceModeSwitch } from "./components/WorkspaceModeSwitch";
 import {
   listenForTaskNotificationActivation,
   isNotificationTarget,
@@ -2829,25 +2829,27 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
   }, [leaveWorkspaces]);
-  const openWorkspaces = useCallback(() => {
+  const showWorkspaceList = useCallback(() => {
     setSidebarHidden(false);
+    setWorkspaceTreeShown(readWorkspaceSheetAll());
+    setMobileView("workspaces");
+  }, []);
+  const openWorkspaces = useCallback(() => {
     if (mobile) {
       // Shown now, so the search takes focus within the tap: a phone opens
       // its keyboard only for a focus its user's gesture made.
       // It opens on the list it showed last in this browser.
-      flushSync(() => {
-        setWorkspaceTreeShown(readWorkspaceSheetAll());
-        setMobileView("workspaces");
-      });
+      flushSync(showWorkspaceList);
       document
         .querySelector<HTMLInputElement>(".workspace-search input")
         ?.focus({ preventScroll: true });
       return;
     }
+    setSidebarHidden(false);
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(".workspace-tree-panel")?.focus();
     });
-  }, [mobile]);
+  }, [mobile, showWorkspaceList]);
   // The Work board's switch (a phone's head): the list, over the board; a
   // workspace picked there shows its board (the inspector follows it).
   useEffect(() => {
@@ -6607,6 +6609,9 @@ export default function App() {
       />
     </Suspense>
   );
+  const modeSwitch = (
+    <WorkspaceModeSwitch mode="herdr" nodeHome={bridge.nodeHomeOrigin} />
+  );
   const viewNavigation = focusedWorkspace ? (
     <WorkspaceNavigation
       workspace={focusedWorkspace}
@@ -6630,29 +6635,47 @@ export default function App() {
     >
       <header className="topbar">
         <div className="topbar-start">
-          <div className="brand">
-            <img
-              className="logo"
-              src="/roamgate-mark-48.png"
-              srcSet="/roamgate-mark-48.png 2x, /roamgate-mark-72.png 3x"
-              width={24}
-              height={24}
-              alt=""
-            />
-            <span className="brand-title">Roamgate</span>
-          </div>
-          {!mobile ? (
+          {mobile ? (
             <button
               type="button"
-              className="topbar-button sidebar-toggle"
-              title={shortcutTitle("Toggle sidebar", "sidebar.toggle")}
-              aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
-              aria-pressed={sidebarHidden}
-              onClick={toggleSidebar}
+              className="topbar-button"
+              aria-label="Toggle workspaces"
+              title="Toggle workspaces"
+              aria-expanded={mobileView === "workspaces"}
+              onPointerDown={blurActiveInput}
+              onClick={
+                mobileView === "workspaces"
+                  ? hideWorkspaceSearch
+                  : showWorkspaceList
+              }
             >
-              <PanelLeft size={17} />
+              <PanelLeft size={18} aria-hidden="true" />
             </button>
-          ) : null}
+          ) : (
+            <>
+              <div className="brand">
+                <img
+                  className="logo"
+                  src="/roamgate-mark-48.png"
+                  srcSet="/roamgate-mark-48.png 2x, /roamgate-mark-72.png 3x"
+                  width={24}
+                  height={24}
+                  alt=""
+                />
+                <span className="brand-title">Roamgate</span>
+              </div>
+              <button
+                type="button"
+                className="topbar-button sidebar-toggle"
+                title={shortcutTitle("Toggle sidebar", "sidebar.toggle")}
+                aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+                aria-pressed={sidebarHidden}
+                onClick={toggleSidebar}
+              >
+                <PanelLeft size={17} />
+              </button>
+            </>
+          )}
         </div>
         <div className="topbar-context">
           <ConnectionSwitcher />
@@ -6694,17 +6717,6 @@ export default function App() {
         />
         <div className="topbar-actions">
           <NodeHomeStatus />
-          <button
-            type="button"
-            className="topbar-button"
-            title="Back to Native Chat"
-            onClick={() =>
-              window.location.assign(projectsUrl(bridge.nodeHomeOrigin))
-            }
-          >
-            <MessagesSquare size={18} />
-            {!mobile && "Native Chat"}
-          </button>
           <UsageChip compact={mobile} />
           {needsYouCount ? (
             <button
@@ -7184,8 +7196,10 @@ export default function App() {
 
       <div className={`body mobile-view-${mobileView}`}>
         <div className="sidebar">
+          {!mobile ? modeSwitch : null}
           {!mobile ? viewNavigation : null}
           <div className="sidebar-content">
+            {mobile ? modeSwitch : null}
             {mobile ? (
               <div className="workspace-search">
                 <WorkspaceSearchField

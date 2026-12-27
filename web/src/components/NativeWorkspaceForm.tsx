@@ -1,13 +1,18 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Check,
   ChevronRight,
   FolderOpen,
+  FolderPlus,
   GitBranchPlus,
   MessageSquarePlus,
+  Shuffle,
 } from "lucide-react";
 import { roamgateLocalStorage } from "../browserStorage";
+import { normalizedCheckoutPath } from "../checkoutPaths";
+import { luckyWorktreeBranchName } from "../luckyName";
 import { AgentIcon } from "./AgentIcon";
+import { useSuggestedName } from "./useSuggestedName";
 import {
   call,
   FolderPicker,
@@ -35,22 +40,104 @@ export function treeName(tree: Checkout) {
     : tree.branch || basename(tree.cwd);
 }
 
+export function WorkspaceFolderChoice({
+  roots,
+  choose,
+  cancel,
+}: {
+  roots: Checkout[];
+  choose: (root?: Checkout) => void;
+  cancel?: () => void;
+}) {
+  return (
+    <div className="project-start">
+      <section className="local-projects">
+        <h1>
+          <span className="project-mark">
+            <FolderOpen size={23} />
+          </span>
+          New workspace
+        </h1>
+        <p>Choose a workspace folder to start a new branch, or add a folder.</p>
+        <div
+          className="workspace-folders"
+          role="group"
+          aria-label="Workspace folders"
+        >
+          {roots.map((root) => {
+            const name = basename(root.cwd);
+            return (
+              <button
+                type="button"
+                key={root.cwd}
+                title={root.cwd}
+                onClick={() => choose(root)}
+              >
+                <FolderOpen size={19} />
+                <span>
+                  <strong>{name}</strong>
+                  <small>
+                    {root.cwd.slice(0, -name.length)}
+                    <wbr />
+                    {name}
+                  </small>
+                </span>
+                <ChevronRight size={16} />
+              </button>
+            );
+          })}
+        </div>
+        <div className="native-actions">
+          {cancel && (
+            <button type="button" className="secondary-btn" onClick={cancel}>
+              Cancel
+            </button>
+          )}
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={() => choose()}
+          >
+            <FolderPlus size={17} />
+            Add folder
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function NativeWorkspaceForm({
   agents,
   creation,
+  worktrees,
   open,
   cancel,
+  back,
+  newBranch,
 }: {
   agents: Agent[];
   creation: Creation;
+  worktrees: Checkout[];
   open: (result: Created) => void;
   cancel?: () => void;
+  back?: () => void;
+  newBranch?: (root: Checkout) => void;
 }) {
   const { kind } = creation;
   const tree = creation.kind === "workspace" ? undefined : creation.tree;
+  const workspace = tree?.workspace ?? "";
+  const projectName = basename(workspace);
+  const worktree = kind === "worktree";
   const [link, setLink] = useState(false);
   const [cwd, setCwd] = useState("");
-  const [branch, setBranch] = useState("");
+  const branchInput = useRef<HTMLInputElement>(null);
+  const [branch, setBranch, pending, suggestBranch] = useSuggestedName(
+    worktree,
+    luckyWorktreeBranchName,
+    branchInput,
+  );
+  const [edited, setEdited] = useState(false);
   const [agent, setAgent] = useState(() => {
     const preferred =
       tree?.agent ?? roamgateLocalStorage.getItem("project.agent");
@@ -59,8 +146,24 @@ export function NativeWorkspaceForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [browsing, setBrowsing] = useState(false);
-  const worktree = kind === "worktree";
   const folder = kind === "workspace" || (worktree && link);
+  function registeredRoot(path: string) {
+    if (kind !== "workspace" || !newBranch || !path.trim()) return;
+    const target = normalizedCheckoutPath(path);
+    return worktrees.find(
+      (t) => t.workspace === t.cwd && normalizedCheckoutPath(t.cwd) === target,
+    );
+  }
+  const existing = registeredRoot(cwd);
+  const name = branch.trim();
+  const destination =
+    worktree && !link && name ? workspace + "-" + name.replace(/\//g, "-") : "";
+  const conflict =
+    destination && worktrees.some((t) => t.cwd === destination)
+      ? "This folder is already in use. Choose another branch name."
+      : destination && /a branch named .+ already exists/i.test(error)
+        ? "This branch already exists. Edit the name or use Shuffle."
+        : "";
   const Icon =
     kind === "workspace"
       ? FolderOpen
@@ -68,17 +171,28 @@ export function NativeWorkspaceForm({
         ? GitBranchPlus
         : MessageSquarePlus;
   const valid =
-    !!agent && (folder ? !!cwd.trim() : worktree ? !!branch.trim() : true);
-  const action =
-    kind === "workspace"
+    !!agent &&
+    (folder ? !!cwd.trim() : !worktree || (!!destination && !conflict));
+  const action = existing
+    ? "New branch"
+    : kind === "workspace"
       ? "Create workspace"
       : worktree
         ? link
           ? "Link worktree"
           : "Create worktree"
         : "Create tab";
+  function shuffle() {
+    setError("");
+    setEdited(false);
+    suggestBranch();
+  }
   async function create() {
     if (!valid || busy) return;
+    if (existing && newBranch) {
+      newBranch(existing);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -93,7 +207,7 @@ export function NativeWorkspaceForm({
             : await call<Created>("create_worktree", {
                 agent,
                 workspace: creation.tree.workspace,
-                ...(link ? { cwd: cwd.trim() } : { branch: branch.trim() }),
+                ...(link ? { cwd: cwd.trim() } : { branch: name }),
               });
       if (kind === "workspace") {
         try {
@@ -114,8 +228,13 @@ export function NativeWorkspaceForm({
       <section className="local-projects">
         {browsing ? (
           <FolderPicker
-            initial={cwd.trim() || tree?.workspace || ""}
+            initial={cwd.trim() || workspace.slice(0, -projectName.length)}
             pick={(path) => {
+              const root = registeredRoot(path);
+              if (root && newBranch) {
+                newBranch(root);
+                return;
+              }
               setCwd(path);
               setBrowsing(false);
             }}
@@ -128,33 +247,48 @@ export function NativeWorkspaceForm({
               void create();
             }}
           >
-            <div className="project-mark">
-              <Icon size={26} />
-            </div>
             <h1>
+              <span className="project-mark">
+                <Icon size={23} />
+              </span>
               {kind === "workspace"
-                ? "New workspace"
+                ? back
+                  ? "Add folder"
+                  : "New workspace"
                 : worktree
                   ? "New worktree"
                   : "New tab"}
             </h1>
             <p>
-              {kind === "workspace"
-                ? "Choose a folder and an agent for the first chat tab."
-                : worktree
-                  ? "Open a separate Git checkout under " +
-                    basename(tree!.workspace) +
-                    "."
-                  : "Start another conversation in " + tree!.cwd + "."}
+              {kind === "workspace" ? (
+                "Choose a folder and an agent for the first chat tab."
+              ) : worktree ? (
+                link ? (
+                  <>
+                    Choose another Git checkout of{" "}
+                    <strong>{projectName}</strong>.
+                  </>
+                ) : (
+                  <>
+                    Start from the latest commit in{" "}
+                    <strong>{projectName}</strong>. Uncommitted changes stay
+                    there.
+                  </>
+                )
+              ) : (
+                "Start another conversation in " + tree!.cwd + "."
+              )}
             </p>
             {worktree && (
               <div className="worktree-mode">
                 <button
                   type="button"
                   aria-pressed={!link}
+                  disabled={busy}
                   onClick={() => {
                     setLink(false);
                     setError("");
+                    if (!edited || !name) shuffle();
                   }}
                 >
                   New branch
@@ -162,6 +296,7 @@ export function NativeWorkspaceForm({
                 <button
                   type="button"
                   aria-pressed={link}
+                  disabled={busy}
                   onClick={() => {
                     setLink(true);
                     setError("");
@@ -181,6 +316,7 @@ export function NativeWorkspaceForm({
                     type="button"
                     className="ghost"
                     title="Browse folders"
+                    disabled={busy}
                     onClick={() => {
                       setError("");
                       setBrowsing(true);
@@ -197,7 +333,11 @@ export function NativeWorkspaceForm({
                   spellCheck={false}
                   placeholder="Absolute path on the server"
                   value={cwd}
-                  onChange={(e) => setCwd(e.target.value)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setError("");
+                    setCwd(e.target.value);
+                  }}
                   required
                 />
               </>
@@ -205,55 +345,102 @@ export function NativeWorkspaceForm({
               <>
                 <div className="local-chat-row local-cwd">
                   <label htmlFor="worktree-branch">Branch name</label>
+                  <button
+                    type="button"
+                    className="ghost"
+                    title="Suggest another branch name"
+                    disabled={busy || pending}
+                    onClick={shuffle}
+                  >
+                    <Shuffle size={15} />
+                    Shuffle
+                  </button>
                 </div>
                 <input
+                  ref={branchInput}
                   id="worktree-branch"
                   autoComplete="off"
                   autoCapitalize="off"
+                  autoCorrect="off"
                   spellCheck={false}
-                  placeholder="feature/search"
+                  placeholder={
+                    pending ? "Suggesting a name..." : "feature/search"
+                  }
                   value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
+                  aria-describedby="worktree-destination"
+                  aria-invalid={!!conflict}
+                  disabled={busy}
+                  onFocus={(e) => {
+                    if (!edited) e.currentTarget.select();
+                  }}
+                  onChange={(e) => {
+                    setEdited(true);
+                    setError("");
+                    setBranch(e.target.value);
+                  }}
                   required
                 />
-                <p className="worktree-base">
-                  Creates a sibling folder from the latest commit in{" "}
-                  {tree!.workspace}. Uncommitted edits stay in the original
-                  folder.
+                <p
+                  id="worktree-destination"
+                  className="worktree-base"
+                  title={destination}
+                >
+                  {conflict ? (
+                    <span role="alert">{conflict}</span>
+                  ) : destination ? (
+                    <>
+                      Creates <strong>{basename(destination)}</strong> beside{" "}
+                      {projectName}.
+                    </>
+                  ) : (
+                    "Enter a branch name or use Shuffle."
+                  )}
                 </p>
               </>
             ) : null}
-            <fieldset className="project-agents">
-              <legend>{kind === "tab" ? "Agent" : "Default agent"}</legend>
-              {agents.map((a) => (
-                <label key={a.id} className={agent === a.id ? "selected" : ""}>
-                  <input
-                    type="radio"
-                    name="agent"
-                    value={a.id}
-                    checked={agent === a.id}
-                    onChange={() => setAgent(a.id)}
-                  />
-                  <AgentIcon agent={a.id} />
-                  <span>{a.id === "claude" ? "Claude Code" : a.label}</span>
-                  {agent === a.id && <Check size={16} />}
-                </label>
-              ))}
-            </fieldset>
-            <p className="project-note">
-              Use a trusted folder. The selected CLI runs under your server
-              account when you send the first message.
-            </p>
-            {error && <p role="alert">{error}</p>}
+            {existing ? (
+              <p className="worktree-base">
+                This folder is already a workspace. Continue to set up a new
+                worktree.
+              </p>
+            ) : (
+              <>
+                <fieldset className="project-agents" disabled={busy}>
+                  <legend>{kind === "tab" ? "Agent" : "Default agent"}</legend>
+                  {agents.map((a) => (
+                    <label
+                      key={a.id}
+                      className={agent === a.id ? "selected" : ""}
+                    >
+                      <input
+                        type="radio"
+                        name="agent"
+                        value={a.id}
+                        checked={agent === a.id}
+                        onChange={() => setAgent(a.id)}
+                      />
+                      <AgentIcon agent={a.id} />
+                      <span>{a.id === "claude" ? "Claude Code" : a.label}</span>
+                      {agent === a.id && <Check size={16} />}
+                    </label>
+                  ))}
+                </fieldset>
+                <p className="project-note">
+                  Use a trusted folder. The agent runs under your server
+                  account.
+                </p>
+              </>
+            )}
+            {error && !conflict && <p role="alert">{error}</p>}
             <div className="native-actions">
-              {cancel && (
+              {(back || cancel) && (
                 <button
                   type="button"
                   className="secondary-btn"
                   disabled={busy}
-                  onClick={cancel}
+                  onClick={back ?? cancel}
                 >
-                  Cancel
+                  {back ? "Back" : "Cancel"}
                 </button>
               )}
               <button

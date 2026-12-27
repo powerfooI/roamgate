@@ -6,16 +6,22 @@ A Web/PWA workspace for coding agents.
 
 ## Local chats
 
-The home page opens **Native Chat**. Choose **New workspace**, browse to a
-trusted folder on the server, select an [installed agent](./docs/DEPLOYMENT.md#local-chat-agents)
-and choose **Create workspace**. The folder appears as **Main checkout** with
-one chat tab. The agent starts in that folder when you send the first message
-or open **Agent settings**.
+The home page opens **Native Chat**. Choose **New workspace** and select a
+workspace folder to start a branch, or choose **Add folder** to register
+another folder. For your first workspace, the folder form opens directly.
+
+Browse to a trusted folder on the server, select an
+[installed agent](./docs/DEPLOYMENT.md#local-chat-agents) and choose
+**Create workspace**. The folder appears as **Main checkout** with one chat
+tab. The agent starts in that folder when you send the first message or open
+**Agent settings**.
 
 - **Workspaces** lists the worktrees under each workspace. Select a worktree
   to return to its tabs. The number beside it counts open chats.
-- To work on a separate branch, use the branch button next to the workspace
-  name. **New branch** creates a sibling directory from the workspace's
+- Selecting a workspace folder or using the branch button next to its name
+  opens **New branch** with an editable name. Use **Shuffle** for another
+  suggestion or type your own. The form previews the folder name.
+  **Create worktree** creates a sibling directory from the workspace's
   current commit, leaving uncommitted edits in place. **Link existing** adds
   another checkout of the same repository. Both require Git checkout roots.
   Choose a default agent for the worktree and its first tab.
@@ -69,9 +75,10 @@ or open **Agent settings**.
   branch and files stay on disk. The worktree remains available even after
   you close its last tab.
 
-For the terminal features below, choose **Herdr**
-in the sidebar. **Native Chat** takes you back to your chats. Switching
-views leaves both the chat and terminal running. Each keeps its own history.
+Switch between **Native Chat** and **Herdr** at the top of the workspace
+sidebar. On a phone, tap the sidebar icon in the upper left to open it.
+Switching views leaves both the chat and terminal running. Each keeps its
+own history.
 
 ## Workspace, Tab, and Pane Navigation
 

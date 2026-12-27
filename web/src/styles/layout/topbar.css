@@ -386,9 +386,10 @@
   }
 
   .topbar-start {
+    /* Let the workspace toggle reserve its full touch target. */
+    container-type: normal;
     min-width: 0;
     flex: none;
-    width: 28px;
     padding: 0;
   }
 
