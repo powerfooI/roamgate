@@ -11,6 +11,7 @@ dist
 *.pem
 
 # Generated build artifacts
+/.cargo/worktree-cache.toml
 .pages-dist
 web/dist
 web/vite.config.d.ts

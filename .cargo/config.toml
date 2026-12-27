@@ -1,3 +1,6 @@
+# Generated per checkout by the repository's Git hooks.
+include = [{ path = "worktree-cache.toml", optional = true }]
+
 # `cargo xtask <command>`: builds, packages and checks the release targets
 # of targets.toml (xtask/src/main.rs).
 [alias]

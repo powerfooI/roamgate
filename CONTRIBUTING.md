@@ -84,6 +84,25 @@ Releases run `bun run precommit` and must package and
 inspect every platform archive and checksum; see [builds](docs/DEPLOYMENT.md#build-a-standalone-executable)
 and the [release policy](AGENTS.md#release-notes).
 
+### Local TypeScript cache
+
+After `bun install --frozen-lockfile`, the root commands `bun run build:web`,
+`bun run typecheck`, `bun run typecheck:quick` and `bun run typecheck:bun`
+reuse successful results across local worktrees. Each command has its own
+key covering source files, manifests, the lockfile, tool versions and build
+environment. Update the input list in `scripts/ts-cache.ts` when adding new
+source roots or build inputs. CI and commands with extra arguments bypass
+the cache. Use `ROAMGATE_TS_CACHE=0 bun run build:web` to force the original
+command, for example when testing a local edit to an installed dependency.
+
+A web cache hit restores a verified copy to `server/public` and reruns the
+asset checks. Vite's development cache and TypeScript build state stay
+local to each checkout. The cache keeps the 16 most recently used builds
+(up to 32 MiB each) and 128 typecheck success markers. Its directory is
+`roamgate-ts-v1` under the per-user temporary directory on macOS, or
+`$XDG_CACHE_HOME` (default `~/.cache`) elsewhere. Set
+`ROAMGATE_TS_CACHE_DIR` to choose a private parent outside the source tree.
+
 ### Test clock
 
 Scenarios about deadlines (idle stop, cooldowns, cache lifetimes, retries)
@@ -139,12 +158,32 @@ dependencies; build and check it from its directory. Check the root one with
 `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`
 and `cargo nextest run --locked` (the Rust workflow runs them).
 
-With a `CARGO_TARGET_DIR` outside the checkout (one shared by several
-worktrees, say), the build script of `system-deps-meta` (pulled by the
-voice helper's GStreamer crates) cannot find the workspace from its own
-directory: set `SYSTEM_DEPS_BUILD_MANIFEST` to `voice/helper/Cargo.toml`.
-The parity suite finds its checkout at run time, so its binaries may be
-shared, but run them from the checkout they should read and write.
+#### Local Rust builds in multiple worktrees
+
+Keep Cargo's target and build directories separate for each worktree.
+Sharing either can make Cargo run a binary built from another branch.
+Run parity from the checkout it should read and write.
+
+For shared compiler caching, install [sccache](https://github.com/mozilla/sccache)
+(`brew install sccache` on macOS) and run `bun run install-hooks`. The
+post-checkout hook writes the ignored `.cargo/worktree-cache.toml` in this
+checkout and on subsequent branch and worktree checkouts. It enables
+sccache when available, requests a 5 GiB disk cache when starting the
+server, and disables incremental compilation in linked worktrees. The main
+checkout keeps Cargo's profile defaults. Run `git hook run post-checkout`
+in existing checkouts after installing or removing sccache. Check reuse
+with `sccache --show-stats`.
+
+For a one-off check, use `bun run cargo:temp test --locked -p roamgate-protocol`.
+It disables incremental compilation and removes its private build directory
+on success or failure. Use ordinary Cargo commands for repeated builds or
+to keep the output. Removing a worktree also removes its local `target/`.
+
+If building the voice helper with an external build directory, set
+`SYSTEM_DEPS_BUILD_MANIFEST` to the absolute path of `voice/helper/Cargo.toml`
+so GStreamer's `system-deps-meta` can locate its workspace.
+
+#### Release targets
 
 `targets.toml` lists the seven release targets; `scripts/targets.test.ts` keeps
 the release workflow and the installers in line with it. `cargo xtask` reads it:

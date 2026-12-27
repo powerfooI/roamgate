@@ -70,6 +70,9 @@ test("CI keeps the complete non-browser validation gate", () => {
   expect(scripts.test).toBe("bun test");
   expect(scripts["test:quick"]).toBe("bun test --parallel=4");
   expect(scripts["typecheck:bun"]).toBe(
+    "bun scripts/ts-cache.ts typecheck:bun",
+  );
+  expect(scripts["uncached:typecheck:bun"]).toBe(
     "bun check -p tsconfig.json && bun check -p web/tsconfig.json && bun check -p server/tsconfig.json",
   );
   expect(scripts["test:browser"]).toBeUndefined();
