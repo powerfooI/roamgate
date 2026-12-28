@@ -11,7 +11,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::{Generate, sec1::ToSec1Point};
 use p256::{PublicKey, SecretKey};
 use sha2::Sha256;
 
@@ -52,15 +52,15 @@ pub fn user_public_key(value: &str) -> Option<PublicKey> {
 pub fn public_key_of(private_key: &[u8]) -> Option<String> {
     let secret = SecretKey::from_slice(private_key).ok()?;
     Some(base64url(
-        secret.public_key().to_encoded_point(false).as_bytes(),
+        secret.public_key().to_sec1_point(false).as_bytes(),
     ))
 }
 
 /// A new VAPID key pair (`webpush.generateVAPIDKeys()`): the public key
 /// uncompressed, the private key 32 bytes.
 pub fn generate_vapid_keys() -> (String, String) {
-    let secret = SecretKey::random(&mut OsRng);
-    let public = base64url(secret.public_key().to_encoded_point(false).as_bytes());
+    let secret = SecretKey::generate();
+    let public = base64url(secret.public_key().to_sec1_point(false).as_bytes());
     (public, base64url(&secret.to_bytes()))
 }
 
@@ -124,7 +124,7 @@ fn record_nonce(mut nonce: [u8; 12], sequence: usize) -> [u8; 12] {
 pub fn encrypt(payload: &[u8], p256dh: &str, auth: &str) -> Option<Vec<u8>> {
     let user = user_public_key(p256dh)?;
     let auth = key_bytes(auth, 16)?;
-    let server = SecretKey::random(&mut OsRng);
+    let server = SecretKey::generate();
     let mut salt = <[u8; 16]>::default();
     OsRng.fill_bytes(&mut salt);
     encrypt_with(payload, &user, &auth, &server, &salt)
@@ -139,8 +139,8 @@ pub fn encrypt_with(
     salt: &[u8; 16],
 ) -> Option<Vec<u8>> {
     let shared = p256::ecdh::diffie_hellman(server.to_nonzero_scalar(), user.as_affine());
-    let user_bytes = user.to_encoded_point(false);
-    let server_public = server.public_key().to_encoded_point(false);
+    let user_bytes = user.to_sec1_point(false);
+    let server_public = server.public_key().to_sec1_point(false);
     let (key, nonce) = keys(
         shared.raw_secret_bytes(),
         auth,
@@ -187,7 +187,7 @@ pub fn decrypt(body: &[u8], user: &SecretKey, auth: &[u8]) -> Option<Vec<u8>> {
     let server_public = body.get(21..21 + id_length)?;
     let server = PublicKey::from_sec1_bytes(server_public).ok()?;
     let shared = p256::ecdh::diffie_hellman(user.to_nonzero_scalar(), server.as_affine());
-    let user_public = user.public_key().to_encoded_point(false);
+    let user_public = user.public_key().to_sec1_point(false);
     let (key, nonce) = keys(
         shared.raw_secret_bytes(),
         auth,
@@ -234,10 +234,52 @@ mod tests {
         assert!(user_public_key(&base64url(&off)).is_none());
     }
 
+    // RFC 8291 section 5 and appendix A publish fixed, non-secret test keys
+    // and a complete encrypted body. Check the prior wire format independently
+    // of a round trip with the version of p256 under test.
+    #[test]
+    fn rfc8291_published_web_push_keys_and_body() {
+        let user_private = key_bytes("q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94", 32).unwrap();
+        let user_public = concat!(
+            "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcx",
+            "aOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+        );
+        let sender_private = key_bytes("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw", 32).unwrap();
+        let sender_public = concat!(
+            "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIg",
+            "Dll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+        );
+        let auth = key_bytes("BTBZMqHH6r4Tts7J_aSIgg", 16).unwrap();
+        let salt: [u8; 16] = key_bytes("DGv6ra1nlYgDCS1FRnbzlw", 16)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let payload = URL_SAFE_NO_PAD
+            .decode("V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24")
+            .unwrap();
+        let body = URL_SAFE_NO_PAD
+            .decode(concat!(
+                "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml",
+                "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT",
+                "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+            ))
+            .unwrap();
+        assert_eq!(public_key_of(&user_private).unwrap(), user_public);
+        assert_eq!(public_key_of(&sender_private).unwrap(), sender_public);
+        let user = SecretKey::from_slice(&user_private).unwrap();
+        let sender = SecretKey::from_slice(&sender_private).unwrap();
+        let public = user_public_key(user_public).unwrap();
+        assert_eq!(
+            encrypt_with(&payload, &public, &auth, &sender, &salt).unwrap(),
+            body
+        );
+        assert_eq!(decrypt(&body, &user, &auth).unwrap(), payload);
+    }
+
     #[test]
     fn a_message_round_trips_over_several_records() {
-        let user = SecretKey::random(&mut OsRng);
-        let public = base64url(user.public_key().to_encoded_point(false).as_bytes());
+        let user = SecretKey::generate();
+        let public = base64url(user.public_key().to_sec1_point(false).as_bytes());
         let auth = base64url(&[7u8; 16]);
         for length in [0, 10, RECORD_SIZE - 17, RECORD_SIZE - 16, 10_000] {
             let payload: Vec<u8> = (0..length).map(|n| n as u8).collect();

@@ -12,6 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
+use p256::elliptic_curve::Generate;
 use roamgate_parity::fakes::herdr::{FakeHerdr, HerdrSeed};
 use roamgate_parity::fakes::http::{self, FakeHttp};
 use roamgate_parity::fakes::script::read_calls;
@@ -328,7 +329,7 @@ async fn models_serve_ranges_and_push_decrypts_with_vapid() {
     // A push as a sender would make it: encrypted to the subscription,
     // signed with a VAPID key.
     let subscription = server.subscribe("s1");
-    let sender = p256::SecretKey::random(&mut OsRng);
+    let sender = p256::SecretKey::generate();
     let mut salt = <[u8; 16]>::default();
     OsRng.fill_bytes(&mut salt);
     let body = http::encrypt(
@@ -339,7 +340,7 @@ async fn models_serve_ranges_and_push_decrypts_with_vapid() {
         br#"{"title":"Done"}"#,
     )
     .unwrap();
-    let vapid = SigningKey::random(&mut OsRng);
+    let vapid = SigningKey::generate();
     let header = URL_SAFE_NO_PAD.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
     let claims = URL_SAFE_NO_PAD.encode(
         json!({"aud": server.base, "exp": 4102444800u64, "sub": "mailto:parity@example.invalid"})
@@ -347,7 +348,7 @@ async fn models_serve_ranges_and_push_decrypts_with_vapid() {
     );
     let signed = format!("{header}.{claims}");
     let signature: Signature = vapid.sign(signed.as_bytes());
-    let key = URL_SAFE_NO_PAD.encode(vapid.verifying_key().to_encoded_point(false).as_bytes());
+    let key = URL_SAFE_NO_PAD.encode(vapid.verifying_key().to_sec1_point(false).as_bytes());
     let authorization = format!(
         "vapid t={signed}.{}, k={key}",
         URL_SAFE_NO_PAD.encode(signature.to_bytes())
