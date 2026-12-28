@@ -3,7 +3,8 @@
 //! own directories whose credentials Claude Code saved over their link go
 //! back to their accounts, their MCP logins merged server by server
 //! ([`crate::session_dir::reconcile`]), then each server's freshest login
-//! reaches every account's store. A login one directory's Claude Code
+//! reaches every account's store. Keychain sessions participate in the
+//! same sign-out-aware pass rather than being merged pairwise. A login one directory's Claude Code
 //! refreshed is so in every other one well within the minute its server
 //! still takes the refresh token spent.
 
@@ -77,12 +78,7 @@ pub fn share_mcp_logins(
         return said;
     }
     let shared = match keychain {
-        Some(keychain) => crate::mcp_sync::sync_mcp_items(
-            keychain,
-            &accounts,
-            &root.join("keychain-kept"),
-            now_ms,
-        ),
+        Some(keychain) => share_keychain_logins(&root, keychain, now_ms),
         None => {
             let stores: Vec<PathBuf> = accounts
                 .iter()
@@ -99,6 +95,33 @@ pub fn share_mcp_logins(
         said.push(format!("MCP logins could not be shared: {error}"));
     }
     said
+}
+
+/// Sync all Keychain MCP stores together, including independent session
+/// items. Sessions precede accounts to match the reconciliation lock order.
+pub(crate) fn share_keychain_logins(
+    root: &Path,
+    keychain: &Keychain,
+    now_ms: i64,
+) -> io::Result<usize> {
+    let accounts = claude_accounts(root);
+    if accounts.is_empty() {
+        return Ok(0);
+    }
+    let mut dirs: Vec<PathBuf> = crate::session_dir::session_dirs(root)
+        .into_iter()
+        .filter(|dir| {
+            crate::session_dir::account_of(dir).is_some_and(|account| accounts.contains(&account))
+        })
+        .collect();
+    dirs.extend(accounts);
+    crate::mcp_sync::sync_mcp_items(
+        keychain,
+        &dirs,
+        &root.join("keychain-kept"),
+        &root.join("claude").join(".mcp-keychain-sync.json"),
+        now_ms,
+    )
 }
 
 #[cfg(all(test, unix))]
@@ -324,5 +347,117 @@ mod tests {
             assert_eq!(item(dir)["mcpOAuth"]["matrix|1"]["refreshToken"], "new");
         }
         assert_eq!(item(&work)["claudeAiOauth"]["refreshToken"], "w");
+    }
+
+    #[test]
+    fn keychain_sign_out_is_not_restored_by_accounts_or_sessions() {
+        use crate::keychain::{Item, namespaced_service};
+        let temp = tempfile::tempdir().unwrap();
+        let keychain = Keychain::new(
+            crate::keychain::tests::fake_security(&temp.path().join("fake")),
+            "me",
+        );
+        let data = temp.path().join("data");
+        let root = data.join("accounts");
+        let perso = root.join("claude/perso");
+        let work = root.join("claude/work");
+        let session = root.join("claude-sessions/s1");
+        let put = |dir: &Path, sign_in: &str, logins: Value| {
+            std::fs::create_dir_all(dir).unwrap();
+            let item = json!({"claudeAiOauth": {"refreshToken": sign_in, "expiresAt": 50}, "mcpOAuth": logins});
+            keychain
+                .put(
+                    &namespaced_service(dir),
+                    item.as_object().unwrap(),
+                    &temp.path().join("kept"),
+                    0,
+                )
+                .unwrap();
+        };
+        let read = |dir: &Path| match keychain.read(&namespaced_service(dir)).unwrap() {
+            Item::Object(object) => object,
+            other => panic!("{other:?}"),
+        };
+        let both = json!({"matrix|1": {"refreshToken": "m1", "expiresAt": 100}, "other": {"refreshToken": "other", "expiresAt": 100}});
+        put(&perso, "p", both.clone());
+        put(&work, "w", both.clone());
+        put(&session, "p", both.clone());
+        std::fs::write(session.join(".roamgate-account"), perso.to_str().unwrap()).unwrap();
+        let home = temp.path().join("home");
+        let user = UserDirs::of(&home, &|_| None);
+        assert!(share_mcp_logins(&user, &data, Some(&keychain), 0).is_empty());
+
+        // Sign out in a session just as another account refreshes the same
+        // MCP server. Reconciliation must not restore either stale copy.
+        put(&session, "p", json!({"other": both["other"].clone()}));
+        put(
+            &work,
+            "w",
+            json!({"matrix|1": {"refreshToken": "m2", "expiresAt": 200}, "other": both["other"].clone()}),
+        );
+        for _ in 0..2 {
+            assert!(share_mcp_logins(&user, &data, Some(&keychain), 0).is_empty());
+            for dir in [&perso, &work, &session] {
+                assert!(read(dir)["mcpOAuth"].get("matrix|1").is_none());
+                assert_eq!(read(dir)["mcpOAuth"]["other"], both["other"]);
+            }
+        }
+        // A genuine new login can propagate, but neither revoked copy can.
+        put(
+            &work,
+            "w",
+            json!({"matrix|1": {"refreshToken": "m3", "expiresAt": 300}, "other": both["other"].clone()}),
+        );
+        assert!(share_mcp_logins(&user, &data, Some(&keychain), 0).is_empty());
+        for dir in [&perso, &work, &session] {
+            assert_eq!(read(dir)["mcpOAuth"]["matrix|1"]["refreshToken"], "m3");
+        }
+        assert_eq!(read(&work)["claudeAiOauth"]["refreshToken"], "w");
+    }
+
+    #[test]
+    fn keychain_pass_does_not_write_while_an_account_is_locked() {
+        use crate::keychain::{Item, namespaced_service};
+        let temp = tempfile::tempdir().unwrap();
+        let keychain = Keychain::new(
+            crate::keychain::tests::fake_security(&temp.path().join("fake")),
+            "me",
+        );
+        let root = temp.path().join("accounts");
+        let perso = root.join("claude/perso");
+        let work = root.join("claude/work");
+        let put = |dir: &Path, token: &str, expires: i64| {
+            std::fs::create_dir_all(dir).unwrap();
+            let item =
+                json!({"mcpOAuth": {"matrix|1": {"refreshToken": token, "expiresAt": expires}}});
+            keychain
+                .put(
+                    &namespaced_service(dir),
+                    item.as_object().unwrap(),
+                    &temp.path().join("kept"),
+                    0,
+                )
+                .unwrap();
+        };
+        let read = |dir: &Path| match keychain.read(&namespaced_service(dir)).unwrap() {
+            Item::Object(object) => object,
+            other => panic!("{other:?}"),
+        };
+        put(&perso, "middle", 200);
+        put(&work, "old", 100);
+        let locks = crate::session_dir::StoreLocks::acquire(&work).unwrap();
+        assert_eq!(share_keychain_logins(&root, &keychain, 0).unwrap(), 0);
+        assert_eq!(
+            read(&perso)["mcpOAuth"]["matrix|1"]["refreshToken"],
+            "middle"
+        );
+        assert_eq!(read(&work)["mcpOAuth"]["matrix|1"]["refreshToken"], "old");
+        // Simulate the concurrent refresh while the caller owns the lock.
+        put(&work, "newest", 300);
+        drop(locks);
+        assert_eq!(share_keychain_logins(&root, &keychain, 0).unwrap(), 1);
+        for dir in [&perso, &work] {
+            assert_eq!(read(dir)["mcpOAuth"]["matrix|1"]["refreshToken"], "newest");
+        }
     }
 }

@@ -211,8 +211,20 @@ pub fn sync_mcp_logins(user: &Path, stores: &[PathBuf], record_path: &Path) -> i
             // Claude Code refreshing or saving there: the next pass.
             continue;
         };
-        let mut credentials = read_object(path).unwrap_or_default();
+        let mut credentials = match read_object(path) {
+            Some(credentials) => credentials,
+            None if !path.exists() && logins.is_none() => Map::new(),
+            None => continue,
+        };
         let now = logins_in(&credentials);
+        if logins
+            .as_ref()
+            .is_some_and(|before| before.keys().any(|server| !now.contains_key(server)))
+        {
+            // A sign-out after the snapshot: preserve it and let the next
+            // pass detect it using the old record, not restore it now.
+            continue;
+        }
         let mut next = now.clone();
         next.retain(|_, login| !record.tombstones.contains(&login_fingerprint(login)));
         take_newer(&mut next, &Map::from_iter(best.clone()));
@@ -244,60 +256,122 @@ pub fn sync_mcp_logins(user: &Path, stores: &[PathBuf], record_path: &Path) -> i
     Ok(written)
 }
 
-/// The Keychain's side (macOS): each server's freshest login among the
-/// items of `dirs` (the accounts' directories) reaches every item that
-/// lacks it or holds an older one, each written under Claude Code's locks
-/// on its directory. Sign-outs are not followed there: a login only goes
-/// when no item holds it. Returns how many items it wrote.
+/// Share MCP logins across the accounts and their session Keychain items.
+/// The caller lists sessions before accounts, following reconcile's lock
+/// order. Take the locks before the snapshot: neither a refresh nor an
+/// explicit sign-out can be overwritten by a stale snapshot. If a store is
+/// busy, release the group and retry on the next pass.
+/// The record holds only fingerprints; known signed-out logins are not
+/// copied back from another item.
 pub fn sync_mcp_items(
     keychain: &Keychain,
     dirs: &[PathBuf],
     quarantine: &Path,
+    record_path: &Path,
     now_ms: i64,
 ) -> io::Result<usize> {
     let _pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
-    let read = |dir: &Path| -> io::Result<Option<Map<String, Value>>> {
-        Ok(
-            match keychain
-                .read(&namespaced_service(dir))
-                .map_err(io::Error::other)?
-            {
-                Item::Object(object) => Some(logins_in(&object)),
-                // No item, or garbled bytes: not one to write logins into.
-                _ => None,
-            },
-        )
-    };
-    let mut best = Map::new();
-    let mut held = Vec::new();
+    let mut locks = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut sources = Vec::new();
     for dir in dirs {
-        let logins = read(dir)?;
-        if let Some(logins) = &logins {
-            take_newer(&mut best, logins);
+        let real = std::fs::canonicalize(dir)?;
+        if !seen.insert(real.clone()) {
+            continue;
         }
-        held.push(logins);
+        match StoreLocks::try_acquire(&real) {
+            Ok(lock) => locks.push(lock),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(0),
+            Err(error) => return Err(error),
+        }
+        sources.push(namespaced_service(&real));
+    }
+    let mut current = BTreeMap::new();
+    for service in sources {
+        match keychain.read(&service).map_err(io::Error::other)? {
+            Item::Object(object) => {
+                current.insert(service, logins_in(&object));
+            }
+            // An absent item is not an explicit per-server sign-out.
+            Item::Absent => {}
+            // A broken read is not evidence of a sign-out or safe to write.
+            Item::Garbled(_) => return Ok(0),
+        }
+    }
+    let mut record = Record::read(record_path);
+    let mut signed_out = BTreeSet::new();
+    for (service, logins) in &current {
+        if let Some(held) = record.held.get(service) {
+            for (server, fp) in held {
+                if !logins.contains_key(server) {
+                    signed_out.insert(server.clone());
+                    record.tombstones.insert(fp.clone());
+                }
+            }
+        }
+    }
+    // Revoke previous fingerprints as well as the versions visible now.
+    for held in record.held.values() {
+        for (server, fp) in held {
+            if signed_out.contains(server) {
+                record.tombstones.insert(fp.clone());
+            }
+        }
+    }
+    // Any still-held version of a signed-out server's login is stale,
+    // including a token another store refreshed since the previous pass.
+    for logins in current.values() {
+        for (server, login) in logins {
+            if signed_out.contains(server) {
+                record.tombstones.insert(login_fingerprint(login));
+            }
+        }
+    }
+    // Persist revocation intent before making changes. If a write or the
+    // process fails partway through, the next pass cannot restore a login
+    // from an item we did not get to update.
+    if !signed_out.is_empty() {
+        record.write(record_path)?;
+    }
+    let mut best = Map::new();
+    for logins in current.values() {
+        let eligible = logins
+            .iter()
+            .filter(|(_, login)| !record.tombstones.contains(&login_fingerprint(login)))
+            .map(|(server, login)| (server.clone(), login.clone()))
+            .collect();
+        take_newer(&mut best, &eligible);
     }
     let mut written = 0;
-    for (dir, logins) in dirs.iter().zip(held) {
-        let Some(logins) = logins else { continue };
+    for (service, logins) in &mut current {
         let mut next = logins.clone();
-        if !take_newer(&mut next, &best) {
-            continue;
+        next.retain(|_, login| !record.tombstones.contains(&login_fingerprint(login)));
+        take_newer(&mut next, &best);
+        if next != *logins {
+            let mut keys = Map::new();
+            keys.insert(KEY.into(), Value::Object(next.clone()));
+            keychain
+                .put(service, &keys, quarantine, now_ms)
+                .map_err(io::Error::other)?;
+            *logins = next;
+            written += 1;
         }
-        let Ok(_locks) = StoreLocks::acquire(dir) else {
-            continue;
-        };
-        let Some(now) = read(dir)? else { continue };
-        let mut next = now.clone();
-        if !take_newer(&mut next, &best) {
-            continue;
-        }
-        let mut keys = Map::new();
-        keys.insert(KEY.into(), Value::Object(next));
-        keychain
-            .put(&namespaced_service(dir), &keys, quarantine, now_ms)
-            .map_err(io::Error::other)?;
-        written += 1;
+    }
+    let held = current
+        .into_iter()
+        .map(|(service, logins)| {
+            (
+                service,
+                logins
+                    .into_iter()
+                    .map(|(server, login)| (server, login_fingerprint(&login)))
+                    .collect(),
+            )
+        })
+        .collect();
+    if record.held != held || !signed_out.is_empty() {
+        record.held = held;
+        record.write(record_path)?;
     }
     Ok(written)
 }

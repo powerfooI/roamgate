@@ -113,6 +113,12 @@ impl StoreLocks {
         Self::acquire_within(config_dir, LOCK_WAIT)
     }
 
+    /// Try without waiting; a multi-store pass must release all its locks
+    /// rather than block another store's refresh or session reconciliation.
+    pub(crate) fn try_acquire(config_dir: &Path) -> io::Result<Self> {
+        Self::acquire_within(config_dir, Duration::ZERO)
+    }
+
     fn acquire_within(config_dir: &Path, wait: Duration) -> io::Result<Self> {
         let until = Instant::now() + wait;
         let real = std::fs::canonicalize(config_dir).unwrap_or_else(|_| config_dir.to_path_buf());
@@ -518,47 +524,6 @@ fn item_login(
     )
 }
 
-/// The MCP logins of a session's Keychain item and its account's, each
-/// server's newer one given to the other (the session's lock already held,
-/// the account's taken here): a login Claude Code refreshed in either
-/// spent the refresh token both held.
-fn share_item_logins(keychain: &Keychain, session_dir: &Path, account: &Path) -> io::Result<()> {
-    let logins_of = |dir: &Path| -> io::Result<Option<serde_json::Map<String, Value>>> {
-        Ok(
-            match keychain
-                .read(&namespaced_service(dir))
-                .map_err(io::Error::other)?
-            {
-                Item::Object(object) => Some(crate::mcp_sync::logins_in(&object)),
-                _ => None,
-            },
-        )
-    };
-    let (Some(session), Some(stored)) = (logins_of(session_dir)?, logins_of(account)?) else {
-        return Ok(());
-    };
-    let _account_locks = StoreLocks::acquire(account)?;
-    for (dir, mine, theirs) in [
-        (session_dir, &session, &stored),
-        (account, &stored, &session),
-    ] {
-        let mut next = mine.clone();
-        if crate::mcp_sync::take_newer(&mut next, theirs) {
-            let mut keys = serde_json::Map::new();
-            keys.insert("mcpOAuth".into(), Value::Object(next));
-            keychain
-                .put(
-                    &namespaced_service(dir),
-                    &keys,
-                    &kept_dir(session_dir),
-                    now_ms(),
-                )
-                .map_err(io::Error::other)?;
-        }
-    }
-    Ok(())
-}
-
 /// Where garbled Keychain bytes found at a session's item are kept:
 /// `<accounts>/keychain-kept`, as the machine's own.
 fn kept_dir(session_dir: &Path) -> PathBuf {
@@ -806,7 +771,9 @@ fn reconcile_items(session_dir: &Path, keychain: &Keychain) -> io::Result<Reconc
     let Some(account) = marked_account(session_dir) else {
         return Ok(Reconciled::Linked);
     };
-    share_item_logins(keychain, session_dir, &account)?;
+    // MCP logins are reconciled as a group by mcp_sync, not pairwise:
+    // a stale session must not undo an explicit MCP sign-out.
+    let _account_locks = StoreLocks::acquire(&account)?;
     let Some(session) = item_login(keychain, session_dir)? else {
         return Ok(Reconciled::Linked);
     };
@@ -870,10 +837,36 @@ pub fn collect(
         if reconcile(&dir, keychain).is_err() {
             continue;
         }
-        if let Some(keychain) = keychain
-            && keychain.delete(&namespaced_service(&dir)).is_err()
-        {
-            continue;
+        if let Some(keychain) = keychain {
+            // Do not discard the only evidence of an MCP refresh or sign-out
+            // before the group pass sees it. Check again under the same locks.
+            let Ok(_session_locks) = StoreLocks::try_acquire(&dir) else {
+                continue;
+            };
+            if let Some(account) = marked_account(&dir) {
+                let Ok(_account_locks) = StoreLocks::try_acquire(&account) else {
+                    continue;
+                };
+                let Ok(session_item) = keychain.read(&namespaced_service(&dir)) else {
+                    continue;
+                };
+                if let Item::Object(session) = session_item {
+                    let Ok(Item::Object(stored)) = keychain.read(&namespaced_service(&account))
+                    else {
+                        // The account no longer has an item: leave collection
+                        // to the next pass rather than discard possible state.
+                        continue;
+                    };
+                    if crate::mcp_sync::logins_in(&session) != crate::mcp_sync::logins_in(&stored) {
+                        continue;
+                    }
+                } else if !matches!(session_item, Item::Absent) {
+                    continue;
+                }
+            }
+            if keychain.delete(&namespaced_service(&dir)).is_err() {
+                continue;
+            }
         }
         if std::fs::remove_dir_all(&dir).is_ok() {
             removed.push(dir);
