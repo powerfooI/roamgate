@@ -1,6 +1,6 @@
 use super::*;
 use p256::SecretKey;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::{Generate, sec1::ToSec1Point};
 use roamgate_base::clock::SystemClock;
 use roamgate_base::paths::Platform;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,13 +43,13 @@ struct Browser {
 }
 
 fn device(id: &str) -> Browser {
-    let key = SecretKey::random(&mut aes_gcm::aead::OsRng);
+    let key = SecretKey::generate();
     let auth = [id.len() as u8; 16];
     let value = json!({
         "subscription": {
             "endpoint": format!("https://fcm.googleapis.com/fcm/send/{id}"),
             "keys": {
-                "p256dh": crypto::base64url(key.public_key().to_encoded_point(false).as_bytes()),
+                "p256dh": crypto::base64url(key.public_key().to_sec1_point(false).as_bytes()),
                 "auth": crypto::base64url(&auth),
             },
         },

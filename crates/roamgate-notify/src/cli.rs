@@ -156,7 +156,7 @@ mod tests {
     use super::*;
     use crate::crypto;
     use crate::web_push::BoxFuture;
-    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    use p256::elliptic_curve::{Generate, sec1::ToSec1Point};
     use roamgate_base::paths::Platform;
     use std::sync::Mutex;
 
@@ -187,13 +187,13 @@ mod tests {
         let devices: Vec<Value> = endpoints
             .iter()
             .map(|endpoint| {
-                let key = p256::SecretKey::random(&mut aes_gcm::aead::OsRng);
+                let key = p256::SecretKey::generate();
                 let auth = [3u8; 16];
                 let device = json!({
                     "subscription": {
                         "endpoint": endpoint,
                         "keys": {
-                            "p256dh": crypto::base64url(key.public_key().to_encoded_point(false).as_bytes()),
+                            "p256dh": crypto::base64url(key.public_key().to_sec1_point(false).as_bytes()),
                             "auth": crypto::base64url(&auth),
                         },
                     },

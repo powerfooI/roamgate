@@ -36,7 +36,7 @@ use futures_util::StreamExt;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::{Generate, sec1::ToSec1Point};
 use p256::{PublicKey, SecretKey};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -66,7 +66,7 @@ impl PushSubscription {
     pub fn public_key(&self) -> Vec<u8> {
         self.secret
             .public_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec()
     }
@@ -572,11 +572,7 @@ pub fn encrypt(
     plain: &[u8],
 ) -> Result<Vec<u8>> {
     let receiver_key = PublicKey::from_sec1_bytes(receiver)?;
-    let sender_public = sender
-        .public_key()
-        .to_encoded_point(false)
-        .as_bytes()
-        .to_vec();
+    let sender_public = sender.public_key().to_sec1_point(false).as_bytes().to_vec();
     let shared = p256::ecdh::diffie_hellman(sender.to_nonzero_scalar(), receiver_key.as_affine());
     let mut key_info = b"WebPush: info\0".to_vec();
     key_info.extend_from_slice(receiver);
@@ -739,7 +735,7 @@ impl FakeHttp {
 
     /// A new push subscription, with fresh keys.
     pub fn subscribe(&self, id: &str) -> PushSubscription {
-        let secret = SecretKey::random(&mut OsRng);
+        let secret = SecretKey::generate();
         let mut auth = <[u8; 16]>::default();
         OsRng.fill_bytes(&mut auth);
         let subscription = PushSubscription {

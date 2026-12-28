@@ -39,7 +39,7 @@ herdr-api = { path = "herdr-api" }
 hkdf = "0.12"
 jsonschema = { version = "0.33", default-features = false }
 libtest-mimic = "0.8"
-p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 regex = "1"
 # The server's local socket transports (Unix sockets everywhere, named
 # pipes on Windows) and its POSIX shell lookup (Git for Windows' bash).

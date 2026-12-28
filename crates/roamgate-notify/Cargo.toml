@@ -13,7 +13,7 @@ workspace = true
 aes-gcm = "0.10"
 base64 = "0.22"
 hkdf = "0.12"
-p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 roamgate-base = { path = "../roamgate-base" }
 roamgate-herdr = { path = "../roamgate-herdr" }
