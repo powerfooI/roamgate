@@ -71,6 +71,11 @@ pub fn parse_holder_status_value(value: &Value) -> Option<HolderStatus> {
             Some("new") => Some(HolderApiKey::New),
             _ => None,
         },
+        session_dirs: status
+            .get("sessionDirs")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        holder_pid: number("holderPid").unwrap_or(0),
     })
 }
 

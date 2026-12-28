@@ -423,6 +423,15 @@ impl Machine {
         // And a sign-in the home just gave an account goes to its sessions.
         self.reconcile_sessions(&mut said);
         let swaps = request.swaps.iter().map(|swap| self.swap(swap)).collect();
+        if let Some(keychain) = self.keychain.as_ref()
+            && let Err(error) = crate::mcp_share::share_keychain_logins(
+                &self.sessions_root(),
+                keychain,
+                self.now_ms,
+            )
+        {
+            said.push(format!("MCP logins could not be shared: {error}"));
+        }
         for gone in crate::session_dir::collect(
             &self.sessions_root(),
             &crate::live::session_in_use,

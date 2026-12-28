@@ -163,10 +163,24 @@ fn running_store(cx: &FamilyContext) -> Running {
             }
         })
     };
+    // One live copy of each MCP login on this machine
+    // (roamgate_accounts::mcp_share): every few seconds, well within the
+    // minute a rotating refresh token stays good after its use.
+    let mcp_share = {
+        let cx = cx.clone();
+        let logger = logger.clone();
+        tokio::spawn(async move {
+            let mut ticks = cx.clock.interval(roamgate_accounts::mcp_share::SHARE_EVERY);
+            loop {
+                ticks.tick().await;
+                share_mcp_logins(&cx, &logger).await;
+            }
+        })
+    };
     Running {
         store,
         notifier,
-        tasks: Arc::new(vec![teller, returns, usage, queued]),
+        tasks: Arc::new(vec![teller, returns, usage, queued, mcp_share]),
         logger,
     }
 }
@@ -1650,6 +1664,28 @@ async fn account_upkeep(cx: &FamilyContext, logger: &Logger) {
     // (Claude Code's own save replaces a link with a file).
     if let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await {
         keep_own_linked(cx, &settings, &home).await;
+    }
+}
+
+/// One quick pass of the MCP logins' sharing, off the runtime's workers
+/// (it waits for Claude Code's locks).
+async fn share_mcp_logins(cx: &FamilyContext, logger: &Logger) {
+    let now = cx.clock.now();
+    let said = tokio::task::spawn_blocking(move || {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let var = |name: &str| std::env::var(name).ok();
+        let user = roamgate_accounts::UserDirs::of(&home, &var);
+        let data_root = roamgate_accounts::data_root_of(&home, &var);
+        let keychain = roamgate_accounts::keychain::Keychain::of_env(&var);
+        roamgate_accounts::mcp_share::share_mcp_logins(&user, &data_root, keychain.as_ref(), now)
+    })
+    .await
+    .unwrap_or_default();
+    for line in said {
+        logger.info(&format!("accounts: {line}"), None);
     }
 }
 

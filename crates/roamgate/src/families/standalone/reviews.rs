@@ -405,6 +405,8 @@ fn holder_form(params: &mut Value, form: &Form) {
             "childPid": status.child_pid,
             "logSize": status.log_size,
             "epochOffset": status.epoch_offset,
+            "sessionDirs": status.session_dirs,
+            "holderPid": status.holder_pid,
         });
         if let Some(key) = status.api_key {
             out["apiKey"] = json!(key.as_str());

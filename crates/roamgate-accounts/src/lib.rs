@@ -34,6 +34,7 @@ pub mod live;
 mod logins;
 pub mod machine;
 pub mod machines;
+pub mod mcp_share;
 pub mod mcp_sync;
 
 mod oauth;

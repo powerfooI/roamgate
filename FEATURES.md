@@ -1310,7 +1310,10 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   header, and a link to the Usage view. If switching profiles would
   interrupt background tasks, the switch waits for them to finish. You
   can choose **Cancel** or select a different profile while you wait.
-  The request expires after a day. Your own `claude` and `codex` (a plain
+  The request expires after a day. A conversation on an account runs on
+  a directory of its own, so a switch of its account needs no restart,
+  also in a pane opened before Roamgate did that (from its next start or
+  restart on). Your own `claude` and `codex` (a plain
   one in a terminal,
   a session that chose no account) run on the account the Usage view
   names for them, which moves with the chain. Coming from clauth, the

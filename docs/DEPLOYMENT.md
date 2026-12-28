@@ -1197,9 +1197,15 @@ account needs a new sign-in. Roamgate's own records of an account
 fingerprints, never tokens.
 
 MCP server logins (Claude Code keeps them with the sign-in, as
-`mcpOAuth` in `.credentials.json`) are shared: each minute every
-server's freshest login reaches every Claude account, and a sign-out
-from one server in any of them removes that login from all. Your own
+`mcpOAuth` in `.credentials.json`; on macOS in the accounts' Keychain
+items) are kept as one live copy per machine: every 5 seconds each
+server's freshest login reaches every Claude account, a login a
+conversation's own directory refreshed included, and a sign-out from
+one server in any of them removes that login from all. Some servers
+(mcp-auth-proxy among them) rotate the refresh token on each use and
+refuse the spent one after a minute, so a copy left behind would sign
+that account out. Each store is written under Claude Code's own locks on
+its directory, never with an older login over a newer one. Your own
 `.credentials.json` is only read (once it follows an account, see "Your
 own sign-in", it is that account's file).
 
@@ -1322,6 +1328,11 @@ did not choose it.
   or later, which saves a refreshed sign-in only over the one it spent;
   on Windows, with an older Claude Code, or when Claude Code is in the
   middle of a refresh for more than 10 s, the process restarts instead.
+  A pane holder lives as long as its pane, across Roamgate's updates: for
+  one older than this (it does not say `session_dirs` in its status),
+  Roamgate prepares the session's directory itself when the holder runs
+  on its machine (Linux) and starts the session there, so such a pane's
+  session moves to its own directory at its next start or restart.
   Any other conversation's process
   restarts on the new account once idle, a terminal's Claude exits and
   resumes when idle

@@ -24,6 +24,8 @@ fn status() -> HolderStatus {
         log_size: 0,
         epoch_offset: 0,
         api_key: None,
+        session_dirs: true,
+        holder_pid: 0,
     }
 }
 
@@ -167,6 +169,8 @@ fn is_read_from_the_poll_s_fields_none_from_an_older_holder() {
             log_size: 1200,
             epoch_offset: 800,
             api_key: None,
+            session_dirs: false,
+            holder_pid: 0,
         })
     );
     assert_eq!(
@@ -855,4 +859,105 @@ async fn a_holder_that_never_answers_is_no_process() {
         .err()
         .unwrap();
     assert!(error.message.contains("not connected"));
+}
+
+fn start_on_account(set: Value) -> Obj {
+    json!({"op": "start", "argv": ["claude"], "account_session": "s-1", "set": set})
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_holder_that_runs_session_directories_itself_is_left_to_it() {
+    let mut command = start_on_account(json!({"CLAUDE_CONFIG_DIR": "/nowhere/claude/perso"}));
+    let before = command.clone();
+    let new_holder = HolderStatus {
+        holder_pid: u64::from(std::process::id()),
+        ..status()
+    };
+    assert_eq!(
+        old_holder_session_dir(&mut command, Some(&new_holder)),
+        None
+    );
+    assert_eq!(command, before);
+    // Not a start on an account: nothing to do either.
+    let mut plain = json!({"op": "start", "argv": ["claude"]})
+        .as_object()
+        .unwrap()
+        .clone();
+    let old = HolderStatus {
+        session_dirs: false,
+        ..new_holder
+    };
+    assert_eq!(old_holder_session_dir(&mut plain, Some(&old)), None);
+}
+
+#[test]
+fn a_process_that_is_not_a_pane_holder_here_is_not_given_a_session_directory() {
+    let mut command = start_on_account(json!({"CLAUDE_CONFIG_DIR": "/nowhere/claude/perso"}));
+    let before = command.clone();
+    // This test's own process is not a `roamgate-hold`: it could be a
+    // holder's pid on another machine.
+    let old = HolderStatus {
+        session_dirs: false,
+        holder_pid: u64::from(std::process::id()),
+        ..status()
+    };
+    assert_eq!(old_holder_session_dir(&mut command, Some(&old)), None);
+    assert_eq!(command, before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_older_holder_here_starts_the_session_on_its_own_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let account = temp.path().join("accounts/claude/perso");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".credentials.json"),
+        json!({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 1}})
+            .to_string(),
+    )
+    .unwrap();
+    let bin = temp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(
+        bin.join("claude"),
+        "#!/bin/sh\necho '2.1.300 (Claude Code)'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A pane holder of an older Roamgate, on this machine.
+    let mut holder = std::process::Command::new("bash")
+        .args(["-c", "exec -a roamgate-hold sleep 30"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let account_dir = account.display().to_string();
+    let mut command = start_on_account(json!({
+        "CLAUDE_CONFIG_DIR": account_dir,
+        "PATH": bin.display().to_string(),
+    }));
+    let old = HolderStatus {
+        session_dirs: false,
+        holder_pid: u64::from(holder.id()),
+        ..status()
+    };
+    let event = old_holder_session_dir(&mut command, Some(&old));
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let own = temp.path().join("accounts/claude-sessions/s-1");
+    assert_eq!(event.unwrap()["event"], "session_dir");
+    assert_eq!(
+        command["set"]["CLAUDE_CONFIG_DIR"],
+        json!(own.display().to_string())
+    );
+    assert!(own.join(".credentials.json").exists());
+    // The holder that runs it is the one marked, not Roamgate.
+    assert_eq!(
+        std::fs::read_to_string(own.join(".roamgate-holder")).unwrap(),
+        holder.id().to_string()
+    );
 }

@@ -84,6 +84,12 @@ pub struct HolderStatus {
     pub epoch_offset: u64,
     /// Absent from an older holder, which drops the key.
     pub api_key: Option<HolderApiKey>,
+    /// It runs a session on an account on a directory of its own
+    /// (`session_dirs`): a holder started before holders did leaves it
+    /// to Roamgate.
+    pub session_dirs: bool,
+    /// Its process id (`holder_pid`, 0 when not said).
+    pub holder_pid: u64,
 }
 
 /// A holder's request form (`URLSearchParams`): the first value of a name.
@@ -149,6 +155,70 @@ fn is_holder_id(value: &str) -> bool {
     (8..=64).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// A start on an account (`account_session`) for a pane holder started
+/// before holders ran such a session on a directory of its own (one that
+/// does not say `session_dirs`): Roamgate prepares the session's directory
+/// itself (roamgate_agent_client::hold::run_on_session_dir_for), for a
+/// holder on this machine, and has the holder start it there, so that a
+/// switch of its account needs no restart. Holders live as long as their
+/// pane, across Roamgate's updates: without this, a session whose pane is
+/// older than the feature always ran on the account's directory. What it
+/// did (an event) when it tried; None when it was not for it.
+fn old_holder_session_dir(command: &mut Obj, status: Option<&HolderStatus>) -> Option<Value> {
+    let status = status?;
+    if status.session_dirs || !command.contains_key("account_session") {
+        return None;
+    }
+    let holder_pid = u32::try_from(status.holder_pid)
+        .ok()
+        .filter(|pid| *pid != 0)?;
+    if !holder_here(holder_pid) {
+        return None;
+    }
+    let set = command
+        .get("set")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut env: BTreeMap<String, String> = std::env::vars().collect();
+    for (name, value) in &set {
+        env.insert(name.clone(), js::to_text(value));
+    }
+    let account = env.get("CLAUDE_CONFIG_DIR").cloned();
+    let event = roamgate_agent_client::hold::run_on_session_dir_for(command, &mut env, holder_pid);
+    if event.is_none()
+        && let Some(dir) = env
+            .get("CLAUDE_CONFIG_DIR")
+            .filter(|dir| Some(*dir) != account.as_ref())
+    {
+        let mut set = set;
+        set.insert("CLAUDE_CONFIG_DIR".into(), Value::String(dir.clone()));
+        command.insert("set".into(), Value::Object(set));
+        return Some(serde_json::json!({"event": "session_dir", "dir": dir}));
+    }
+    event
+}
+
+/// Whether the pane holder `pid` runs on this machine: a process of that
+/// id that is a Roamgate pane holder (`roamgate-hold`). Only told on Linux;
+/// elsewhere such a session keeps being restarted on a switch.
+#[cfg(target_os = "linux")]
+fn holder_here(pid: u32) -> bool {
+    std::fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|cmdline| {
+            cmdline
+                .split(|byte| *byte == 0)
+                .take(2)
+                .any(|arg| String::from_utf8_lossy(arg).ends_with("roamgate-hold"))
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn holder_here(_pid: u32) -> bool {
+    false
+}
+
 /// A holder's status from its poll; None from a holder without a child.
 pub fn parse_holder_status(form: &Form) -> Option<HolderStatus> {
     let holder_id = form.get("holder_id").unwrap_or("");
@@ -171,6 +241,8 @@ pub fn parse_holder_status(form: &Form) -> Option<HolderStatus> {
             Some("new") => Some(HolderApiKey::New),
             Some(_) => None,
         },
+        session_dirs: form.get("session_dirs") == Some("1"),
+        holder_pid: integer(form.get("holder_pid")).unwrap_or(0),
     })
 }
 
@@ -996,6 +1068,12 @@ impl HolderChannel {
         command.insert("op".into(), Value::from("start"));
         for (key, value) in spawn.command {
             command.insert(key, value);
+        }
+        let status = self.status();
+        if let Some(event) = old_holder_session_dir(&mut command, status.as_ref()) {
+            let mut fields = Obj::new();
+            fields.insert("event".into(), event);
+            self.log("a start for an older pane holder", fields);
         }
         self.enqueue(command)?;
         let started = self
